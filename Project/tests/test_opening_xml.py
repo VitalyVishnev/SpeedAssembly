@@ -30,7 +30,7 @@ def test_opening_views_do_not_hide_native_failures_with_canonical_fallback(inspe
         monkeypatch.setattr(opening_xml.importlib, 'import_module', missing)
         error, message = RuntimeError, 'missing'
     else:
-        native = SimpleNamespace(API_VERSION=0 if failure == 'version' else 1, read_opening=rejected)
+        native = SimpleNamespace(API_VERSION=0 if failure == 'version' else 2, read_opening=rejected)
         monkeypatch.setattr(opening_xml.importlib, 'import_module', lambda _name: native)
         error, message = (RuntimeError, 'mismatch') if failure == 'version' else (ValueError, 'rejected source')
     with pytest.raises(error, match=message):
@@ -102,6 +102,23 @@ def test_native_projection_preserves_metadata_bone_children_and_escaped_names(tm
     monkeypatch.setattr(opening_xml, '_read_native_opening', lambda *_args, **_kwargs: None)
     expected = service.discover_source_rows(service.SourceDiscoveryRequest(str(path)))
     assert replace(actual, wind_data=None) == expected
+
+
+def test_source_opening_warns_about_reversed_winding_with_authored_corner_normals(tmp_path, monkeypatch):
+    path = tmp_path / 'winding.xml'
+    path.write_text('''<SpeedTreeRaw>
+    <Bones><Bone ID="0" Generator="Group_0"><StartX>0</StartX><StartY>0</StartY>
+    <StartZ>0</StartZ><EndX>0</EndX><EndY>0</EndY><EndZ>1</EndZ></Bone></Bones>
+    <Objects><Object ID="1" Name="Leaf pair">
+    <Points><X>0 1 0</X><Y>0 0 1</Y><Z>0 0 0</Z></Points>
+    <Vertices><NormalX>0 0</NormalX><NormalY>0 1</NormalY><NormalZ>1 0</NormalZ></Vertices>
+    <Triangles><PointIndices>0 1 2 0 2 1 0 2 1 0 0 1</PointIndices>
+    <VertexIndices>0 0 0 0 0 0 0 0 1 0 0 0</VertexIndices></Triangles>
+    </Object></Objects></SpeedTreeRaw>''', encoding='utf-8')
+    request = service.SourceDiscoveryRequest(str(path))
+    assert service.discover_source_rows(request).winding_warning == (1, 1, 'Leaf pair')
+    monkeypatch.setattr(opening_xml, '_read_native_opening', lambda *_args, **_kwargs: None)
+    assert service.discover_source_rows(request).winding_warning == (1, 1, 'Leaf pair')
 
 
 @pytest.mark.parametrize('xml', [

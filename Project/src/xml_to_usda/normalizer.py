@@ -14,7 +14,6 @@ from .models import (
     CanonicalTreeModel,
     Color4,
     ExportMetadata,
-    Joint,
     MaterialSpec,
     MeshData,
     MeshLibraryEntry,
@@ -23,12 +22,12 @@ from .models import (
     Prototype,
     PrototypeStrategy,
     RepeatedPartInstance,
-    SkeletalSupportPrimvars,
     SourceObject,
     SpineCurve,
     Vector2,
     Vector3,
 )
+from .skeleton_processing import build_skeletal_support_primvars
 from .skeleton_rules import joint_name_from_bone_id
 from .source_transform import SourceTransform, build_source_transform
 from .xml_reader import SourceNodeIndex
@@ -101,7 +100,7 @@ def _normalize_to_canonical(
     joint_names = {joint.name for joint in skeleton}
     branch_segments = tuple(_extract_branch_segments(source_objects, joint_names))
     prototypes = tuple(_build_prototypes(assembly_parts, mesh_library, material_ids, data_messages))
-    skeletal_support_primvars = _build_skeletal_support_primvars(skeleton)
+    skeletal_support_primvars = build_skeletal_support_primvars(skeleton)
     spines = tuple(source_object.spine for source_object in source_objects if source_object.spine is not None)
 
     metadata = ExportMetadata(
@@ -505,20 +504,6 @@ def _resolve_prototype_material_sections(
     return _apply_fallback_material_sections(mesh, prototype_key, fallback_material_counts, messages)
 
 
-def _build_skeletal_support_primvars(skeleton: tuple[Joint, ...]) -> SkeletalSupportPrimvars | None:
-    if not skeleton:
-        return None
-    depth_by_name = _joint_hierarchy_depths(skeleton)
-    capture_paths = tuple(_capture_token_from_joint(joint, fallback_index=index) for index, joint in enumerate(skeleton))
-    hierarchical_depths = tuple(depth_by_name[joint.name] for joint in skeleton)
-    return SkeletalSupportPrimvars(
-        capture_paths=capture_paths,
-        ue_joint_names=capture_paths,
-        hierarchical_depths=hierarchical_depths,
-        logical_depths=hierarchical_depths,
-    )
-
-
 def _extract_spine(
     obj: ET.Element,
     object_id: str,
@@ -576,33 +561,6 @@ def _bounds_from_attributes(attrib: dict[str, str], source_transform: SourceTran
         minimum=Vector3(minimum[0], minimum[1], minimum[2]),
         maximum=Vector3(maximum[0], maximum[1], maximum[2]),
     ))
-
-
-def _capture_token_from_bone_id(bone_id: int | None) -> str:
-    return f"Tree_point_{bone_id or 0}"
-
-
-def _capture_token_from_joint(joint: Joint, fallback_index: int) -> str:
-    return _capture_token_from_bone_id(joint.source_id if joint.source_id is not None else fallback_index)
-
-
-def _joint_hierarchy_depths(skeleton: tuple[Joint, ...]) -> dict[str, int]:
-    joints_by_name = {joint.name: joint for joint in skeleton}
-    depths: dict[str, int] = {}
-
-    def resolve(name: str) -> int:
-        if name in depths:
-            return depths[name]
-        joint = joints_by_name[name]
-        if joint.parent is None or joint.parent not in joints_by_name:
-            depths[name] = 0
-        else:
-            depths[name] = resolve(joint.parent) + 1
-        return depths[name]
-
-    for joint in skeleton:
-        resolve(joint.name)
-    return depths
 
 
 def _vertex_color_material_sections(

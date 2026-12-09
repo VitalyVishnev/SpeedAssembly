@@ -1,5 +1,29 @@
 # Decisions
 
+## Experimental terminal joints are contact markers, 2026-12-07
+
+Terminal Bones appends unweighted child joints at uncovered authored Bone End
+positions for Force Based Skeletal USD. Existing skinning, joint indices and
+simulation groups are preserved. A marker inherits the parent group and the
+incoming taper when available. It represents the segment endpoint for a
+patched solver that applies contact torque to the original parent joint.
+See [the patch contract](ue59-push-capsule-terminal-pivot.md).
+
+## Force Based USD radius profiles use representable intervals, 2026-12-07
+
+At the USD boundary compare sample distances as `float32` in stage units and
+again after Unreal's `float32` conversion to meters. For a shared distance,
+keep the distal sample, except at zero where the start radius is preserved.
+Reject a decreasing or collapsed profile before writing inconsistent arrays.
+
+## Source winding check is advisory, 2026-12-06
+
+Source discovery warns when all three explicitly indexed corner normals are
+more than 120 degrees from the triangle's winding normal. Clear the warning on
+source change and let export proceed. Never rewrite normals or corner order
+based on shading diagnostics. SwordFern showed that an Unreal material's
+World Space normal handling can change the appearance with the same geometry.
+
 ## Wind editing and structural facts have shared owners, 2026-11-11
 
 Keep Main and Advanced as adapters over `wind_operator_state.py`. Stack edits
@@ -769,6 +793,12 @@ Keep those terms separate in code and documentation.
 XML ids, operator overrides, and USD material bindings have different meanings.
 
 Explicit FBX material modes and piece-local UDIM rules stay readable.
+
+At USD authoring time, Base Mesh sections with the same nonempty resolved
+Unreal material path share the first section's material binding. A Base Mesh
+with one resulting material uses a direct mesh binding. Source material IDs
+still drive per-row UDIM settings before authoring. Sections without an Unreal
+path retain their source material identity.
 
 Related files:
 - `docs/raw/GLOSSARY.md`

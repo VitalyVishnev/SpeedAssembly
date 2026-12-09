@@ -60,7 +60,7 @@ from ..settings_service import (
     WindGroupSettingRecord,
 )
 from ..wind_operator_state import wind_group_records
-from ..wind_profiles import LEGACY, wind_profile
+from ..wind_profiles import FORCE_BASED, LEGACY, wind_profile
 from .force_wind_editor import ForceWindEditor
 from .scrollbars import keep_vertical_scrollbar_visible
 from .documentation import DocumentationButton
@@ -478,6 +478,13 @@ class WindTabPanel(QWidget):
 
         self.ground_cover_checkbox = QCheckBox("Ground Cover", controls)
         self.ground_cover_checkbox.toggled.connect(lambda _checked: self._on_change())
+        self.terminal_bones_checkbox = QCheckBox("Terminal Bones (Experimental)", controls)
+        set_tooltip(
+            "Adds unweighted branch-tip joints to the Force Based Skeletal USD. "
+            "Visible tip deflection requires a Dynamic Wind patch that applies contact to the parent joint.",
+            self.terminal_bones_checkbox,
+        )
+        self.terminal_bones_checkbox.hide()
         self.skinning_label = QLabel("Skinning Quality", controls)
         self.skinning_quality_slider = DiscreteSlider(Qt.Orientation.Horizontal, controls)
         self.skinning_quality_slider.setRange(1, 4)
@@ -550,6 +557,7 @@ class WindTabPanel(QWidget):
         set_tooltip(self.gust_spin.toolTip(), gust_label)
         skinning_layout.addWidget(gust_label, 3, 0)
         skinning_layout.addWidget(self.gust_spin, 3, 1, 1, 2)
+        skinning_layout.addWidget(self.terminal_bones_checkbox, 3, 0, 1, 3)
         skinning_layout.setColumnStretch(1, 1)
 
         actions = QWidget(controls)
@@ -583,6 +591,7 @@ class WindTabPanel(QWidget):
         self.controls_card.setMinimumHeight(self.controls_card.sizeHint().height())
         for control in legacy_controls:
             control.setVisible(self.profile == LEGACY)
+        self.terminal_bones_checkbox.setVisible(self.profile == FORCE_BASED)
         for row in self._rows:
             self._apply_row_mode(row)
 

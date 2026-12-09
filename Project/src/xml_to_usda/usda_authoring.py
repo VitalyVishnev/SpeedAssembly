@@ -157,6 +157,8 @@ def build_authoring_context(
         else None
     )
     assembly_parts = _project_authored_assembly_parts(model)
+    if resolved_conversion_mode not in _PARTS_CONVERSION_MODES:
+        model = _coalesce_base_material_bindings(model)
     return AuthoringContext(
         model=model,
         assembly_parts=assembly_parts,
@@ -170,6 +172,32 @@ def build_authoring_context(
         resolved_base_animation_name=resolved_base_animation_name,
         resolved_base_joint_root_name=resolved_base_joint_root_name,
     )
+
+
+def _coalesce_base_material_bindings(model: CanonicalTreeModel) -> CanonicalTreeModel:
+    mesh = model.base_mesh
+    if mesh is None or len(mesh.sections) < 2:
+        return model
+
+    paths_by_id = {material.source_id: material.ue_asset_path for material in model.materials}
+    first_id_by_path: dict[str, int] = {}
+    aliases: dict[int, int] = {}
+    for section in mesh.sections:
+        material_id = section.material_id
+        path = paths_by_id.get(material_id)
+        if path:
+            first_id = first_id_by_path.setdefault(path, material_id)
+            if first_id != material_id:
+                aliases[material_id] = first_id
+    if not aliases:
+        return model
+
+    # Keep the face assignments used for UDIM resolution intact in the input model.
+    sections = tuple(
+        replace(section, material_id=aliases.get(section.material_id, section.material_id))
+        for section in mesh.sections
+    )
+    return replace(model, base_mesh=replace(mesh, sections=sections))
 
 
 def build_resolved_authoring_context(
@@ -600,7 +628,12 @@ def _emit_static_part_payload(
         raise ValueError(f"Prototype {prototype.identity.prim_name} is missing mesh payload.")
 
     part_mesh_name = _static_mesh_prim_name(prototype, context.contract)
-    _write_line(sink, indent_level, f'def Mesh "{part_mesh_name}"')
+    if prototype.source_key == "__static_base_mesh__" and _has_one_material(mesh):
+        _write_line(sink, indent_level, f'def Mesh "{part_mesh_name}" (')
+        _write_line(sink, indent_level + 1, 'prepend apiSchemas = ["MaterialBindingAPI"]')
+        _write_line(sink, indent_level, ")")
+    else:
+        _write_line(sink, indent_level, f'def Mesh "{part_mesh_name}"')
     _write_line(sink, indent_level, "{")
     _write_line(sink, indent_level + 1, 'uniform token subdivisionScheme = "none"')
     _emit_material_binding(
@@ -789,8 +822,11 @@ def _emit_base_mesh(sink, context: AuthoringContext, indent_level: int) -> None:
 
     mesh = model.base_mesh
     joint_paths = _render_joint_paths(model, root_joint_name=context.resolved_base_joint_root_name)
+    api_schemas = f'"{contract.skel_binding_api}"'
+    if _has_one_material(mesh):
+        api_schemas += ', "MaterialBindingAPI"'
     _write_line(sink, indent_level, f'def Mesh "{context.resolved_base_mesh_name}" (')
-    _write_line(sink, indent_level + 1, f'prepend apiSchemas = ["{contract.skel_binding_api}"]')
+    _write_line(sink, indent_level + 1, f'prepend apiSchemas = [{api_schemas}]')
     _write_line(sink, indent_level, ")")
     _write_line(sink, indent_level, "{")
     _write_line(sink, indent_level + 1, f'uniform token[] skel:joints = [{joint_paths}]')
@@ -1141,6 +1177,10 @@ def _emit_inline_part_payload(
     _write_line(sink, indent_level + 2, 'uniform token visibility = "invisible"')
     _write_line(sink, indent_level + 1, "}")
     _write_line(sink, indent_level, "}")
+
+
+def _has_one_material(mesh: MeshData | GeometryBuffer) -> bool:
+    return len({section.material_id for section in mesh.sections}) == 1
 
 
 def _emit_material_binding(

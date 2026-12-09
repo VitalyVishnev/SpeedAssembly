@@ -173,15 +173,26 @@ def _convert_single_input(
             cancel_event=cancel_event,
         )
         if request.wind_profile == FORCE_BASED and request.conversion_mode == ConversionMode.SKELETAL_ASSEMBLY:
-            from .wind_authoring import prepare_wind_export
+            from .opening_xml import read_source_structure
+            from .skeleton_processing import validate_skeleton, validate_skinning
+            from .wind_authoring import prepare_wind_export, with_terminal_push_bones
 
+            structure = read_source_structure(input_path) if request.experimental_terminal_bones else None
             wind = prepare_wind_export(
                 resolved.authoring_model.skeleton,
                 profile=request.wind_profile,
                 data=request.wind_data,
                 input_path=input_path,
+                source_structure=structure,
             )
-            resolved = replace(resolved, authoring_model=replace(resolved.authoring_model, dynamic_wind=wind))
+            if structure is not None:
+                model = with_terminal_push_bones(resolved.authoring_model, wind, structure)
+                rig_errors = tuple(issue for issue in (*validate_skeleton(model.skeleton), *validate_skinning(model))
+                                   if issue.severity == "error")
+                resolved = replace(resolved, authoring_model=model,
+                                   authoring_diagnostics=resolved.authoring_diagnostics + rig_errors)
+            else:
+                resolved = replace(resolved, authoring_model=replace(resolved.authoring_model, dynamic_wind=wind))
         model = resolved.authoring_model
         diagnostics = resolved.diagnostics
         if model.dynamic_wind and request.wind_profile == FORCE_BASED:

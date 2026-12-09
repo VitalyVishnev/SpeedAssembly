@@ -341,6 +341,22 @@ Evidence labels:
   The corrected graph evaluated and baked 3,320 triangles in UE 5.8.4.
   A future exporter must repeat that gate on a full tree.
 
+### CR-019 - UE 5.9 commandlet cannot start without a writable DDC
+
+- Signature: `Unable to use cache graph 'Installed' because it has no writable
+  nodes available`, `DerivedDataCacheFactory.cpp:357`, exit status 3.
+- Boundary: UE 5.9.0 `UnrealEditor-Cmd` startup, before Python or USD import.
+- Evidence: the SwordFern material-section probe reported Zen connection
+  failure before the fatal DDC error. The engine's underlying Zen connection
+  failure is unverified.
+- Recovery: override the disposable project's `Installed` DDC graph with the
+  installed engine pak and a writable `FileSystem` store. The first override
+  also failed at `FileSystemCacheStore.cpp:3187` because its absolute cache path
+  exceeded the 119-character limit. A shorter cache root passed all three
+  SwordFern imports and exited with code 0.
+- Regression gate: the probe must return the expected Interchange mesh
+  sections and material slots, then shut down without a DDC error.
+
 ## System rules derived from the incidents
 
 1. Keep heavy/native geometry in crash-isolated workers; when a native backend

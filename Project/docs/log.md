@@ -1057,3 +1057,75 @@ under `docs/raw/`; Git retains per-change detail.
   from Known Bugs; retained the evidence in Experiments.
 - Package passed all 27 contracts and all three required real-result smokes,
   without bypasses or the separate extended stress sweep.
+
+## 2026-12-06 - Build 0.7.0-beta into dist
+
+- Package passed 27 contracts and all three required real-result smokes without SkipSmoke.
+- Full source gate passed: 686 passed, 3 skipped, 27 packaged tests excluded from that run.
+- Corrected the typography test fixture to assign dynamic selector properties before applying QSS. Assertions and production code are unchanged. This removed the reproduced 175% cached-style failure in the full run.
+- Copied the verified EXE and ZIP to Project/dist and checked copy hashes. Version remains 0.7.0-beta. Logs and smoke reports are in dist/validation.
+- ZIP SHA-256: 5347f9bd2cce72774ee7bc3c3d69a3c1f9f21d8b2f8e1144c2650bb2f8fe3921.
+
+## 2026-12-06 - Warn about source winding during opening
+
+- Status reports base XML triangles whose winding opposes their authored corner
+  normals. Discovery returns only counts and one source object name. The export
+  path remains independent of this diagnostic.
+- The current SwordFern export reported 4 triangles. A disposable copy with
+  one leaf row reversed reported 28,120. Passed 686 source tests, 27 packaged
+  contracts, all three required smokes, and a winding-warning check through the
+  packaged discovery worker.
+
+## 2026-12-07 - Preserve Force Based USD radius profiles at float precision
+
+- Coalesced distance collisions at USD and Unreal import precision. A fresh
+  SwordFern USD retained 43 strictly ordered profiles and preserved the joint
+  hierarchy and bind transforms. A disposable UE 5.9 import reduced the
+  `bone_023` profile from seven samples with a duplicate to six valid samples.
+  The resulting mesh bake used all 43 authored profiles, up from 42.
+- Legacy SwordFern USD stayed byte-identical across the change. Passed 687
+  source tests, 27 packaged contracts and all three required smokes.
+- Traced Push Capsule contact on terminal SpeedTree segments and recorded the
+  joint and skinning requirements for a future fix.
+
+## 2026-12-07 - Test terminal joints on baked SwordFern
+
+- Added an opt-in experimental Wind checkbox for baked Force Based exports.
+  The tip joints inherit their parent's simulation group and retain its
+  dominant influence on the base geometry.
+- Exported 16 new SwordFern tip joints with the last Spine profiles. An
+  isolated UE 5.9 bake accepted all 16 profiles with zero direct drag area.
+  Visible contact deflection in the game scene remains unverified.
+- Passed 688 source tests, 27 packaged contracts and all three Package smokes.
+  The packaged worker reproduced the delivered SwordFern USD byte-for-byte.
+
+## 2026-12-07 - Confirm SwordFern tip pivot failure
+
+- The operator observed a weak reverse push on the weighted tips. Read the
+  imported Skeletal Mesh weights and reproduced the direction analytically
+  from the exported vertices and UE 5.9's contact and FK transforms.
+- Recorded the failed acceptance gate. The experiment and asset are unchanged.
+
+## 2026-12-07 - Export unweighted Push Capsule markers
+
+- Replaced weighted tip joints with unweighted endpoint markers in the existing
+  experimental Force Based export. Passed 688 source tests. SwordFern preserved
+  all 70,292 vertex skins. UE 5.9 retained 16 markers in SwordFern and 22 in
+  the SimpleTree_01 Assembly, with zero vertex influences on the markers.
+- Documented the shader and engine patch contract in
+  [Push Capsule terminal pivot](wiki/ue59-push-capsule-terminal-pivot.md).
+  The packaged worker reproduced the SwordFern marker USD byte-for-byte.
+
+## 2026-12-10 - Merge Base Mesh sections that share an Unreal material
+
+- USDA authoring groups Base Mesh faces by resolved Unreal material path after
+  per-row UDIM settings have been applied. Added a regression check for the
+  merged binding and preserved UV1 tile offsets.
+- Interchange imported the merged SwordFern with one LOD0 section and one
+  material slot in UE 5.7.4, 5.8.4 and 5.9.0. The earlier USDA gave one section
+  in 5.7.4 and two in 5.8.4 and 5.9.0. Two distinct paths still gave two
+  sections in all three versions. Mesh topology, UV0 and skinning matched.
+- UE 5.7.4 also imported SwordFern in Static Assembly mode with one section
+  and one material slot on both the base mesh and the final assembly.
+- Passed 689 source tests, 27 packaged contracts and all three Package smokes.
+  The packaged worker reproduced the imported SwordFern USDA byte for byte.

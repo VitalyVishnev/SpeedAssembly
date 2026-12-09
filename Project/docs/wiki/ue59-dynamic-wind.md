@@ -89,6 +89,19 @@ Runtime derivation accepted authored radii and produced valid modal data for
 42 of 42 non-root bones in SimpleTree_01. See the implementation decision and
 [remaining validation limits](known-bugs.md#ue-59-validation-limits).
 
+SwordFern exposed a `float[]` distance collision at the end of `bone_023`.
+The USD writer merges equal distances at the precision Unreal consumes and
+keeps the final radius. OpenUSD readback confirms all 43 filled profiles have
+strictly increasing distances. A disposable UE 5.9 import confirmed that
+the mesh bake uses 43 authored profiles, up from 42. The baked
+`AuthoredSampleCount` for `bone_023` changed from 0 to 6.
+
+Push Capsule tests each incoming parent-to-joint segment. The solver stores
+the contact torque on the child and applies its bend to the child's rotation.
+The experimental terminal export supplies the physical endpoint and taper
+with an unweighted marker. Visible tip-only deflection requires applying that
+contact torque to the parent. See [the patch contract](ue59-push-capsule-terminal-pivot.md).
+
 ## Source navigation
 
 Under `Engine/Plugins/Experimental/DynamicWind/`:

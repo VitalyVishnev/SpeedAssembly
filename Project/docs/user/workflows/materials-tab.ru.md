@@ -17,6 +17,8 @@ description: Назначьте материалы Unreal базовому mesh 
 
 Используйте полный Object Path, например `/Game/MI_Bark.MI_Bark`. SpeedAssembly блокирует конвертацию, пока обязательные назначения материалов не заполнены.
 
+Если в нескольких строках указан один и тот же путь к материалу Unreal, SpeedAssembly экспортирует эти полигоны в одну секцию базового mesh. Настройки UDIM применяются отдельно для каждой строки.
+
 ## Выберите режим материалов для repeated parts {#choose-a-material-mode-for-repeated-parts}
 
 В **Instanced Part Materials** выберите **Part Material Mode** для каждого mesh.

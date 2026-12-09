@@ -3,11 +3,20 @@
 from dataclasses import replace
 import json
 import math
+from struct import Struct
 
 from .dynamic_wind import build_dynamic_wind_data, render_dynamic_wind_payload, validate_dynamic_wind_data
+from .skeleton_processing import append_terminal_joints
 from .wind_profiles import FORCE_BASED, LEGACY, wind_profile
 from .opening_xml import read_source_structure
 from .source_extraction import SourceStructure
+
+
+_FLOAT32 = Struct('<f')
+
+
+def _float32(value):
+    return _FLOAT32.unpack(_FLOAT32.pack(value))[0]
 
 
 def prepare_wind_export(
@@ -54,9 +63,7 @@ def with_wind_structure(data, skeleton, input_path=None, *, source_structure: So
     structure = source_structure if source_structure is not None else read_source_structure(input_path)
     bones = {bone.source_id: bone for bone in structure.bones(skip_invalid=True)}
     try:
-        curves = [(spine.samples, tuple(min(p[i] for p in spine.samples)-1e-4 for i in range(3)),
-                   tuple(max(p[i] for p in spine.samples)+1e-4 for i in range(3)))
-                  for spine in structure.spines()]
+        curves = _spine_curves(structure)
     except ValueError:
         curves = []
     joints = {j.name: j for j in skeleton}
@@ -98,6 +105,59 @@ def with_wind_structure(data, skeleton, input_path=None, *, source_structure: So
     if missing:
         warnings = (f"Structural radii unavailable for {missing} non-root joint(s). Unreal will estimate mesh properties and use its fallback frequency model for these joints; motion may differ from the authored structure.",)
     return replace(data, joint_assignments=tuple(assignments), warnings=warnings)
+
+
+def _spine_curves(structure):
+    return [(spine.samples, tuple(min(p[i] for p in spine.samples)-1e-4 for i in range(3)),
+             tuple(max(p[i] for p in spine.samples)+1e-4 for i in range(3)))
+            for spine in structure.spines()]
+
+
+def with_terminal_push_bones(model, wind, structure):
+    """Append unweighted markers for uncovered authored branch segments."""
+    bones = {bone.source_id: bone for bone in structure.bones(skip_invalid=True)}
+    try:
+        curves = _spine_curves(structure)
+    except ValueError:
+        curves = []
+    children = {}
+    for joint in model.skeleton:
+        if joint.parent is not None:
+            children.setdefault(joint.parent, []).append(bones.get(joint.source_id))
+    by_name = {assignment.joint_name: assignment for assignment in wind.joint_assignments}
+    parents, profiles = [], []
+    for joint in model.skeleton:
+        bone = bones.get(joint.source_id)
+        if bone is None:
+            continue
+        child_bones = children.get(joint.name, ())
+        if any(child is not None and math.dist(bone.end, child.start) <= 1e-4 for child in child_bones):
+            continue
+        tip_curves = [curve for curve in curves if math.dist(bone.end, curve[0][-1][:3]) <= 1e-4]
+        if child_bones and not tip_curves:
+            continue
+        samples = _section_samples(bone, tip_curves, 1.0)
+        if not samples and bone.radius is not None and math.isfinite(bone.radius) and bone.radius > 0:
+            samples = ((0.0, bone.radius), (1.0, bone.radius))
+        parents.append(joint)
+        profiles.append(samples)
+    if not parents:
+        raise ValueError("Experimental Terminal Bones found no uncovered authored branch ends.")
+
+    first_tip = len(model.skeleton)
+    model = append_terminal_joints(model, tuple(parents))
+    assignments = []
+    for parent, tip, samples in zip(parents, model.skeleton[first_tip:], profiles, strict=True):
+        length = math.dist(bones[parent.source_id].start, bones[parent.source_id].end) if samples else 0.0
+        assignments.append(replace(
+            by_name[parent.name], joint_name=tip.name,
+            segment_length_m=length, radius_samples_m=tuple(radius for _, radius in samples),
+            sample_distances_m=tuple(t * length for t, _ in samples),
+        ))
+    wind = replace(wind, joint_assignments=(*wind.joint_assignments, *assignments))
+    # prepare_wind_export checked deforming chains. A marker can sit beside a lateral child.
+    validate_dynamic_wind_data(wind, skeleton=model.skeleton)
+    return replace(model, dynamic_wind=wind)
 
 
 def _section_samples(bone, curves, end_fraction):
@@ -161,9 +221,31 @@ def wind_usd_fields(data, *, meters_per_unit=1.0):
     attr("token[]", "jointNames", [j["JointName"] for j in joints])
     attr("token[]", "jointSimulationGroupNames", [f'group_{j["SimulationGroupIndex"]}' for j in joints])
     attr("float[]", "jointSegmentLengths", [j["AuthoredSegmentLengthM"]/meters_per_unit for j in joints])
-    attr("int[]", "jointSampleCounts", [len(j["AuthoredRadiusSamplesM"]) for j in joints])
-    attr("float[]", "jointRadiusSamples", [r/meters_per_unit for j in joints for r in j["AuthoredRadiusSamplesM"]])
-    attr("float[]", "jointSampleDistances", [r/meters_per_unit for j in joints for r in j["AuthoredSampleDistancesM"]])
+    counts, radii, distances = [], [], []
+    stage_scale = _float32(meters_per_unit)
+    for joint in joints:
+        samples = []
+        previous_m = -math.inf
+        for distance, radius in zip(joint["AuthoredSampleDistancesM"], joint["AuthoredRadiusSamplesM"], strict=True):
+            stage_distance = distance / meters_per_unit
+            # Match both the USD float[] read and Unreal's float conversion to meters.
+            distance_m = _float32(_float32(stage_distance) * stage_scale)
+            if distance_m < previous_m:
+                raise ValueError(f"dynamic_wind_structure: decreasing USD sample distances for {joint['JointName']!r}.")
+            sample = (stage_distance, radius / meters_per_unit)
+            if distance_m > previous_m:
+                samples.append(sample)
+                previous_m = distance_m
+            elif distance_m != 0.0:
+                samples[-1] = sample  # Keep the distal radius, including the segment end.
+        if len(samples) == 1:
+            raise ValueError(f"dynamic_wind_structure: collapsed USD radius profile for {joint['JointName']!r}.")
+        counts.append(len(samples))
+        distances.extend(distance for distance, _ in samples)
+        radii.extend(radius for _, radius in samples)
+    attr("int[]", "jointSampleCounts", counts)
+    attr("float[]", "jointRadiusSamples", radii)
+    attr("float[]", "jointSampleDistances", distances)
     for index, group in enumerate(payload["SimulationGroups"]):
         for name, value in group.items():
             if name.startswith("bOverride"):

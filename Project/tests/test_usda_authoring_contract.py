@@ -5,10 +5,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from pxr import Usd
+from pxr import Usd, UsdGeom, UsdShade
 
 from xml_to_usda.canonical_loader import load_canonical_model, load_resolved_assembly_model
 from xml_to_usda.models import (
+    BaseMaterialOverride,
     ConversionMode,
     ExportMetadata,
     Joint,
@@ -366,6 +367,31 @@ def test_speedtree_cap_like_object_is_authored_as_base_mesh_material_sections(tm
     assert inventory.has_prim("/Tree/BaseTreeSkelRoot/BaseTreeMesh/Material_0_0", "GeomSubset")
     assert inventory.has_prim("/Tree/BaseTreeSkelRoot/BaseTreeMesh/Material_1_1", "GeomSubset")
     assert not inventory.has_prim("/Tree/BaseTreeSkelRoot/BaseTreeMesh/Material_2_2", "GeomSubset")
+
+    material_path = "/Game/Materials/MI_Tree"
+    result = convert_file(
+        str(source_path),
+        output_path=str(tmp_path / "tree.usda"),
+        use_explicit_material_contract=True,
+        base_material_overrides=(
+            BaseMaterialOverride(0, ue_asset_path=f"{material_path}.MI_Tree"),
+            BaseMaterialOverride(1, ue_asset_path=material_path),
+        ),
+        udim_material_settings=(
+            UdimMaterialSetting(0, UdimMode.WRITE_SECONDARY_UV_OFFSET, 1002),
+        ),
+        runtime_paths=_test_runtime_paths(tmp_path),
+    )
+    assert result.usda_document is not None, result.diagnostics
+    stage = Usd.Stage.Open(str(tmp_path / "tree.usda"))
+    mesh = UsdGeom.Mesh.Get(stage, "/Tree/tree_Geo/tree")
+    binding = UsdShade.MaterialBindingAPI(mesh.GetPrim())
+    assert mesh.GetPrim().HasAPI(UsdShade.MaterialBindingAPI)
+    assert binding.GetDirectBinding().GetMaterialPath() == "/Tree/Materials/Material_0_0"
+    assert not binding.GetMaterialBindSubsets()
+    assert list(mesh.GetFaceVertexCountsAttr().Get()) == [3, 3]
+    uv1 = UsdGeom.PrimvarsAPI(mesh.GetPrim()).GetPrimvar("st1").Get()
+    assert [tuple(uv) for uv in uv1] == [(0.5, 0.5)] * 3 + [(1.5, 0.5)] * 3
 
 
 def test_multi_root_skeleton_keeps_unique_root_joint_names_in_usda() -> None:

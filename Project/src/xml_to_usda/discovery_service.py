@@ -100,6 +100,7 @@ class SourceDiscoveryResult:
     strictly_vertical_joints: tuple[str, ...] = ()
     skeleton_joint_count: int = 0
     wind_data: DynamicWindData | None = None
+    winding_warning: tuple[int, int, str] | None = None
 
 
 def discover_source_rows(request: SourceDiscoveryRequest) -> SourceDiscoveryResult:
@@ -113,6 +114,7 @@ def discover_source_rows(request: SourceDiscoveryRequest) -> SourceDiscoveryResu
         strictly_vertical_joints=facts.strictly_vertical_joints,
         skeleton_joint_count=facts.skeleton_joint_count,
         wind_data=facts.wind_data,
+        winding_warning=facts.winding_warning,
     )
 
 

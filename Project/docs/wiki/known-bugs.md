@@ -1,5 +1,13 @@
 # Known Bugs
 
+## Source winding check coverage
+
+Opening inspection in `opening_xml.py` covers base XML triangles with explicit
+`VertexIndices` and ordinary packed numeric arrays. It cannot certify Unreal
+material shading, triangles without that normal mapping, or prototype meshes.
+Extend the check when a reproduced case needs more coverage and the geometry
+used by the selected export path is available.
+
 ## UE 5.9 validation limits
 
 Force Based authoring is implemented and import/reimport plus runtime bone
@@ -10,6 +18,20 @@ measure visible capsule deflection. Missing or ambiguous structural profiles
 use the documented Bone Radius / engine fallback with a Status warning.
 
 See [the source findings](ue59-dynamic-wind.md).
+
+## Terminal SpeedTree segments are outside Push Capsule contact
+
+SwordFern has 16 final Bone Start positions 38.42–49.30 cm short of the Bone
+End. Each End meets the corresponding Spine tip within 0.006 mm. The tip
+radius is 1.22 mm. SpeedAssembly exports joints at Bone Start positions, so
+the final segment has neither a child joint for Push Capsule contact nor an
+incoming radius profile for the force solver to consume.
+
+The earlier weighted-joint experiment produced weak, opposite deflection.
+UE applies the bend at the child pivot while measuring the contact lever from
+the parent. The current opt-in exporter adds unweighted markers for the engine
+patch. Stock UE cannot visibly bend the last segment on a tip-only hit with
+this rig. See [the patch contract](ue59-push-capsule-terminal-pivot.md).
 
 ## Force structural reads during conversion
 
@@ -651,3 +673,10 @@ Mesh. XML and resolved FBX geometry are bakeable.
 Related:
 - `src/xml_to_usda/scattered_parts.py`
 - `tests/test_scattered_parts.py`
+
+2026-12-06: two full runs reproduced the typography failure while the isolated
+11-test theme module passed. The fixture now assigns all typographyRole
+properties before applying QSS to the host, avoiding reliance on
+ensurePolished() to invalidate a previously cached selector. The unchanged
+assertions pass in the complete run: 686 passed, 3 skipped. No production
+font behavior changed. Exact historical cross-test trigger remains Unverified.

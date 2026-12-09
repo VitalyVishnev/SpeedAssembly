@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from itertools import count
 
 from .models import (
     CanonicalTreeModel,
@@ -13,6 +14,7 @@ from .models import (
     MeshData,
     Quaternion,
     RepeatedPartInstance,
+    SkeletalSupportPrimvars,
     SkinningQuality,
     ValidationIssue,
     Vector3,
@@ -364,6 +366,38 @@ def orient_skeleton_x(skeleton: tuple[Joint, ...]) -> tuple[Joint, ...]:
         oriented.append(oriented_joint)
         absolute_by_name[joint.name] = absolute
     return tuple(oriented)
+
+
+def append_terminal_joints(model: CanonicalTreeModel, parents: tuple[Joint, ...]) -> CanonicalTreeModel:
+    """Append endpoint markers without changing existing joint indices or skinning."""
+    tips = []
+    for parent in parents:
+        end = parent.bind_end_translate
+        if end is None or _length_squared(_subtract(end, parent.bind_translate)) <= _EPSILON:
+            raise ValueError(f"Experimental Terminal Bones requires a valid authored endpoint on {parent.name}.")
+        bind = Matrix4d(rows=(*parent.bind_transform.rows[:3], (end.x, end.y, end.z, 1.0)))
+        tips.append(Joint(
+            name=f"{parent.name}_tip", parent=parent.name, bind_transform=bind,
+            rest_transform=_multiply(bind, _rigid_inverse(parent.bind_transform)),
+        ))
+    skeleton = (*model.skeleton, *tips)
+    return replace(model, skeleton=skeleton,
+                   skeletal_support_primvars=build_skeletal_support_primvars(skeleton))
+
+
+def build_skeletal_support_primvars(skeleton: tuple[Joint, ...]) -> SkeletalSupportPrimvars | None:
+    if not skeleton:
+        return None
+    depth_by_name = {}
+    for joint in skeleton:
+        depth_by_name[joint.name] = depth_by_name.get(joint.parent, -1) + 1
+    new_ids = count(max((joint.source_id for joint in skeleton if joint.source_id is not None), default=-1) + 1)
+    capture_paths = tuple(
+        f"Tree_point_{joint.source_id if joint.source_id is not None else next(new_ids)}"
+        for joint in skeleton
+    )
+    depths = tuple(depth_by_name.values())
+    return SkeletalSupportPrimvars(capture_paths, capture_paths, depths, depths)
 
 
 def _apply_parts_two_weight_skinning(

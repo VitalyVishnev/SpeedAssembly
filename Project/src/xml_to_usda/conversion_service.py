@@ -59,6 +59,7 @@ def prepare_conversion_plan(
     udim_material_settings: tuple[UdimMaterialSetting, ...] = (),
     wind_profile: str = LEGACY,
     wind_data=None,
+    experimental_terminal_bones: bool = False,
     fbx_cache_max_bytes: int = 20 * 1024 * 1024 * 1024,
     fbx_cache_max_age_seconds: int = 14 * 24 * 60 * 60,
 ) -> ConversionLaunchPlan:
@@ -133,6 +134,7 @@ def prepare_conversion_plan(
         orient_scattered_bones_from_instances=bool(orient_scattered_bones_from_instances),
         wind_profile=wind_profile,
         wind_data=wind_data,
+        experimental_terminal_bones=experimental_terminal_bones,
         fbx_cache_max_bytes=fbx_cache_max_bytes,
         fbx_cache_max_age_seconds=fbx_cache_max_age_seconds,
     )

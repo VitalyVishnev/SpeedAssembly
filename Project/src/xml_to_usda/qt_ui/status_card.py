@@ -145,12 +145,19 @@ class ProgramStatusCard(QFrame):
         self.vertical_skeleton_warning_label.setMinimumWidth(0)
         self.vertical_skeleton_warning_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.vertical_skeleton_warning_label.hide()
+        self.winding_warning_label = QLabel(host)
+        self.winding_warning_label.setObjectName("ProgramStatusWarning")
+        self.winding_warning_label.setWordWrap(True)
+        self.winding_warning_label.setMinimumWidth(0)
+        self.winding_warning_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.winding_warning_label.hide()
         layout.addWidget(self.mode_label)
         layout.addWidget(self.skinning_label)
         layout.addWidget(self.material_label)
         layout.addWidget(self.source_label)
         layout.addWidget(self.bone_gap_warning_label)
         layout.addWidget(self.vertical_skeleton_warning_label)
+        layout.addWidget(self.winding_warning_label)
         layout.addStretch(1)
 
         self._reset_timer = QTimer(self)
@@ -232,6 +239,18 @@ class ProgramStatusCard(QFrame):
         )
         self.vertical_skeleton_warning_label.setToolTip(", ".join(joints))
         self.vertical_skeleton_warning_label.show()
+
+    def set_winding_warning(self, warning: tuple[int, int, str] | None) -> None:
+        label = self.winding_warning_label
+        if warning is None:
+            label.clear()
+            label.setToolTip("")
+            label.hide()
+            return
+        triangles, meshes, example = warning
+        label.setText(f"⚠ Possible shading issue · Winding disagrees with vertex normals on {triangles:,} triangles")
+        label.setToolTip(f"Affected source objects: {meshes:,}. First affected object: {escape(example)}.")
+        label.show()
 
     def set_passive_message(self, text: str) -> None:
         if self.state_label.property("statusState") == "working":

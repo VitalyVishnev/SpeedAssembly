@@ -122,7 +122,8 @@ def test_source_result_reuses_wind_and_does_not_launch_another_worker(qtbot, tmp
         raise AssertionError('source result caused a duplicate Wind read/worker')
     deps = replace(build_default_dependencies(),
         discover_source_rows=lambda request: SourceDiscoveryResult(
-            request.input_path, BaseMaterialDiscovery('', ()), PrototypeDiscovery('', ()), wind_data=wind),
+            request.input_path, BaseMaterialDiscovery('', ()), PrototypeDiscovery('', ()),
+            wind_data=wind, winding_warning=(42, 3, 'Leaf')),
         inspect_wind_groups=forbidden, start_wind_preview_process=forbidden)
     window = MainWindow(load_theme(), UiShellState(help_prompt_dismissed=True), dependencies=deps,
                         state_path=tmp_path / 'state.json', operator_settings_path=tmp_path / 'settings.json')
@@ -134,4 +135,9 @@ def test_source_result_reuses_wind_and_does_not_launch_another_worker(qtbot, tmp
     assert window._current_dynamic_wind == wind
     assert not window._source_refresh_timer.isActive()
     assert not window._background_jobs.wind_refresh_running
+    warning = window.program_status_card.winding_warning_label
+    assert not warning.isHidden()
+    assert 'Winding disagrees with vertex normals on 42 triangles' in warning.text()
+    window.source_input.setText('')
+    assert warning.isHidden()
     window.close()

@@ -1912,6 +1912,9 @@ class MainWindow(QWidget):
         wind_preview_running = self._background_jobs.wind_preview_running
         self.wind_panel.refresh_button.setEnabled(has_input and not self._conversion_running and not self._wind_refresh_running)
         self.wind_panel.preview_button.setEnabled(has_input and not self._conversion_running and not wind_preview_running)
+        self.wind_panel.terminal_bones_checkbox.setEnabled(
+            self._conversion_mode == ConversionMode.SKELETAL_ASSEMBLY and not self._conversion_running
+        )
         self.generate_button.setEnabled(
             has_input and not self._conversion_running and not self._wind_refresh_running and not self._wind_json_running
         )
@@ -2225,6 +2228,7 @@ class MainWindow(QWidget):
             self._shown_bone_gap_warning = None
             self.program_status_card.set_bone_gap_warning(())
             self.program_status_card.set_vertical_skeleton_warning(())
+            self.program_status_card.set_winding_warning(None)
             if normalized_text:
                 self.program_status_card.begin_activity("Inspecting XML", "Inspecting selected XML...")
             else:
@@ -2455,6 +2459,7 @@ class MainWindow(QWidget):
             scattered_parts=result.scattered_parts,
             strictly_vertical_joints=result.strictly_vertical_joints,
             skeleton_joint_count=result.skeleton_joint_count,
+            winding_warning=result.winding_warning,
         )
         self._finish_status_activity("success", "Source rows loaded.")
         self._reuse_source_wind(result)
@@ -2490,6 +2495,7 @@ class MainWindow(QWidget):
             scattered_parts=result.scattered_parts,
             strictly_vertical_joints=result.strictly_vertical_joints,
             skeleton_joint_count=result.skeleton_joint_count,
+            winding_warning=result.winding_warning,
         )
         self._finish_status_activity("success", "Source rows loaded.")
         self._reuse_source_wind(result)
@@ -2526,6 +2532,7 @@ class MainWindow(QWidget):
         scattered_parts=None,
         strictly_vertical_joints=(),
         skeleton_joint_count=0,
+        winding_warning=None,
     ) -> None:
         base_count = len(base_discovery.rows)
         prototype_count = len(prototype_discovery.rows)
@@ -2572,6 +2579,7 @@ class MainWindow(QWidget):
         self.wind_panel.clear()
         self.program_status_card.set_bone_gap_warning(missing_bone_generator_groups)
         self.program_status_card.set_vertical_skeleton_warning(strictly_vertical_joints)
+        self.program_status_card.set_winding_warning(winding_warning)
         self._warn_about_missing_bone_generator_groups(input_path, missing_bone_generator_groups)
         self._handle_tab_state_changed()
         self._update_action_state()
@@ -2601,6 +2609,7 @@ class MainWindow(QWidget):
         self._source_wind_ready_key = None
         self._scattered_parts_analysis = None
         self.program_status_card.set_vertical_skeleton_warning(())
+        self.program_status_card.set_winding_warning(None)
         self.wind_panel.set_scattered_parts_mode(active=False)
         self.wind_panel.clear()
         self.geometry_panel.clear()
@@ -2709,6 +2718,11 @@ class MainWindow(QWidget):
             ),
             wind_profile=self._operator_state.wind_profile,
             wind_data=self._wind_export_data(),
+            experimental_terminal_bones=(
+                self._operator_state.conversion_mode == ConversionMode.SKELETAL_ASSEMBLY
+                and self._operator_state.wind_profile == FORCE_BASED
+                and self.wind_panel.terminal_bones_checkbox.isChecked()
+            ),
             async_threshold_bytes=self.ASYNC_CONVERSION_THRESHOLD_BYTES,
             fbx_cache_max_bytes=self._fbx_cache_max_bytes(),
             fbx_cache_max_age_seconds=self._fbx_cache_max_age_seconds(),

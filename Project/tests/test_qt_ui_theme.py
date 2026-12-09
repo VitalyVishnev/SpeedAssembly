@@ -184,7 +184,7 @@ def test_typography_roles_scale_without_resizing_approved_caption_controls(qtbot
     )), scale)
     host = QWidget()
     qtbot.addWidget(host)
-    host.setStyleSheet(build_stylesheet(theme))
+    labels = []
     for role, token, weight in (
         ("heading", "heading", QFont.Weight.DemiBold),
         ("section", "section", QFont.Weight.DemiBold),
@@ -193,6 +193,11 @@ def test_typography_roles_scale_without_resizing_approved_caption_controls(qtbot
     ):
         label = QLabel("Настройки / Settings 814", host)
         label.setProperty("typographyRole", role)
+        labels.append((label, token, weight))
+    # Apply QSS after assigning selector properties, as the real window does.
+    # ensurePolished() alone does not invalidate an already cached selector.
+    host.setStyleSheet(build_stylesheet(theme))
+    for label, token, weight in labels:
         label.ensurePolished()
         assert label.font().pixelSize() == theme.font_sizes[token]
         assert label.font().weight() == weight

@@ -1,5 +1,48 @@
 # Experiments
 
+## SwordFern terminal joints for Push Capsule, 2026-12-07
+
+The first experimental export extended the baked Force Based skeletal rig at
+verified Bone End / Spine tips. Each new joint kept the parent's simulation
+group and takes up to 45% of that influence over the distal quarter. The
+parent remains heavier, preserving Unreal's dominant-vertex triangle
+ownership for the aerodynamic bake. The final Spine taper supplies the full
+incoming contact segment. Same-group chain lengths can change.
+
+SwordFern adds 16 weighted tip joints in the original group, retains 70,292
+base vertices and their dominant bones, and carries 59 valid authored radius
+profiles. The 16 new segments span 38.42–49.30 cm and taper to about 1.22 mm.
+An isolated UE 5.9 import with the engine default material baked all 16
+profiles, with 10–14 samples and zero `DragArea` per tip. The delivered USD
+retains SwordFern's original Unreal material references.
+The operator's in-game trial found about a millimeter of motion and apparent
+reverse deflection when the capsule touched only the tips. The imported asset
+retained the USD weights on all 16 tips, peaking at 45%. In the exported bind
+pose, 15,484 of 15,806 tip-weighted vertices are on the parent side of the tip
+pivot. For a small transverse push the median displacement opposing the push
+is 0.124 mm per degree of local tip rotation. The capsule torque uses the
+parent as its lever origin, but FK rotates tip weights around the child pivot.
+The experiment fails the visible-deflection gate. Increasing the tip weights
+amplifies the wrong-direction motion for this rig.
+
+The operator clarified the target contract: the terminal point closes the
+contact segment and has zero skin weight. The last real joint keeps the
+distal skinning and receives the torque around its own pivot. Stock UE 5.9
+stores the contact result on the current child, so removing its weights makes
+that result invisible instead of transferring it. A universal solution must
+decouple the contact endpoint from the joint that receives the torque. Use
+an authored physical branch end, including branches whose last joint has
+lateral children. Acceptance requires a capsule touching only the final span
+to move the visible tip away while leaving the last real pivot in place.
+
+The current checkbox appends those unweighted markers. It accepts a leaf's
+authored Bone End and uses a matching Spine tip to identify a terminal segment
+that already has lateral children. It skips an endpoint covered by an
+existing child joint. The existing base and Assembly bindings remain on the
+original joints. An isolated UE 5.9 import preserved 16 unweighted markers in
+SwordFern and 22 in the SimpleTree_01 Assembly. The [patch note](ue59-push-capsule-terminal-pivot.md)
+documents the remaining runtime change and its acceptance check.
+
 ## SimpleTree fixture failures reconciled, 2026-11-12
 
 Commit `98f0dc1` re-exported SimpleTree_01 while adding Spines. Compared with

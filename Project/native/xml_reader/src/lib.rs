@@ -124,14 +124,114 @@ fn check(actual: usize, limit: usize, label: &str) -> Result<(), String> {
 }
 
 type OpeningFacts = (Vec<(i64, String)>, Vec<(Option<i64>, String, usize)>, usize);
-type OpeningPayload = (Vec<u8>, bool, Option<OpeningFacts>);
-type PythonOpening<'py> = (Bound<'py, PyBytes>, bool, Option<OpeningFacts>);
+type WindingWarning = (usize, usize, String);
+type OpeningPayload = (Vec<u8>, bool, Option<OpeningFacts>, Option<WindingWarning>);
+type PythonOpening<'py> = (
+    Bound<'py, PyBytes>,
+    bool,
+    Option<OpeningFacts>,
+    Option<WindingWarning>,
+);
 
 fn first_field<'a>(node: Node<'a, '_>, tag: &str) -> Cow<'a, str> {
     node.children()
         .find(|c| c.has_tag_name(tag))
         .map(leading_text)
         .unwrap_or_default()
+}
+
+fn vectors(node: Node<'_, '_>, fields: [&str; 3]) -> Option<Vec<[f64; 3]>> {
+    let rows = fields.map(|tag| first_field(node, tag));
+    let mut axes = rows.each_ref().map(|text| text.split_whitespace());
+    let mut values = Vec::new();
+    loop {
+        match axes.each_mut().map(Iterator::next) {
+            [Some(x), Some(y), Some(z)] => {
+                values.push([x.parse().ok()?, y.parse().ok()?, z.parse().ok()?]);
+            }
+            [None, None, None] => return Some(values),
+            _ => return None,
+        }
+    }
+}
+
+fn indices(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|value| !value.is_empty())
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn subtract(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn opposes_winding(points: [[f64; 3]; 3], normals: [[f64; 3]; 3]) -> bool {
+    let [x, y, z] = subtract(points[1], points[0]);
+    let [u, v, w] = subtract(points[2], points[0]);
+    let face = [y * w - z * v, z * u - x * w, x * v - y * u];
+    let face_length = dot(face, face).sqrt();
+    normals
+        .into_iter()
+        .all(|normal| dot(face, normal) < -0.5 * face_length * dot(normal, normal).sqrt())
+}
+
+fn inspect_object_winding(object: Node<'_, '_>) -> Option<usize> {
+    let points = object.children().find(|node| node.has_tag_name("Points"))?;
+    let vertices = object
+        .children()
+        .find(|node| node.has_tag_name("Vertices"))?;
+    let normals = vectors(vertices, ["NormalX", "NormalY", "NormalZ"])?;
+    if normals.is_empty() {
+        return None;
+    }
+    let points = vectors(points, ["X", "Y", "Z"])?;
+    let mut count = 0;
+    for triangles in object
+        .children()
+        .filter(|node| node.has_tag_name("Triangles"))
+    {
+        let vertex_field = first_field(triangles, "VertexIndices");
+        let mut point_field = first_field(triangles, "PointIndices");
+        if point_field.is_empty() {
+            point_field = first_field(triangles, "TriangleIndices");
+        }
+        // Require an explicit corner-to-normal mapping for this advisory check.
+        let mut corners = indices(if point_field.is_empty() {
+            &vertex_field
+        } else {
+            &point_field
+        });
+        let mut normal_corners = indices(&vertex_field);
+        loop {
+            let point_ids = [corners.next(), corners.next(), corners.next()];
+            let normal_ids = [
+                normal_corners.next(),
+                normal_corners.next(),
+                normal_corners.next(),
+            ];
+            match (point_ids, normal_ids) {
+                ([None, None, None], [None, None, None]) => break,
+                ([Some(a), Some(b), Some(c)], [Some(i), Some(j), Some(k)]) => {
+                    let face = [
+                        *points.get(a.parse::<usize>().ok()?)?,
+                        *points.get(b.parse::<usize>().ok()?)?,
+                        *points.get(c.parse::<usize>().ok()?)?,
+                    ];
+                    let corner_normals = [
+                        *normals.get(i.parse::<usize>().ok()?)?,
+                        *normals.get(j.parse::<usize>().ok()?)?,
+                        *normals.get(k.parse::<usize>().ok()?)?,
+                    ];
+                    count += usize::from(opposes_winding(face, corner_normals));
+                }
+                _ => return None,
+            }
+        }
+    }
+    Some(count)
 }
 
 fn integer(text: &str) -> Option<i64> {
@@ -355,6 +455,7 @@ fn project(
     bytes: Vec<u8>,
     limits: [usize; 6],
     projection: bool,
+    inspect_winding: bool,
 ) -> Result<Option<OpeningPayload>, String> {
     for token in [b"<!doctype".as_slice(), b"<!entity".as_slice()] {
         if bytes
@@ -475,8 +576,30 @@ fn project(
     if namespaced || nested_bones || nested_structure {
         return Ok(None);
     }
+    let mut winding_warning = None;
+    if inspect_winding {
+        for object in root
+            .descendants()
+            .filter(|node| node.has_tag_name("Object"))
+        {
+            if let Some(count) = inspect_object_winding(object).filter(|count| *count > 0) {
+                let warning = winding_warning.get_or_insert_with(|| {
+                    let name = object.attribute("Name").filter(|name| !name.is_empty());
+                    (
+                        0,
+                        0,
+                        name.map(str::to_owned).unwrap_or_else(|| {
+                            format!("Object {}", object.attribute("ID").unwrap_or("?"))
+                        }),
+                    )
+                });
+                warning.0 += count;
+                warning.1 += 1;
+            }
+        }
+    }
     if !projection || bones == 0 {
-        return Ok(Some((bytes, false, None)));
+        return Ok(Some((bytes, false, None, winding_warning)));
     }
     let facts = opening_facts(root);
     if facts.is_some() {
@@ -562,16 +685,17 @@ fn project(
             _ => (),
         }
     }
-    Ok(Some((out.into_bytes(), true, facts)))
+    Ok(Some((out.into_bytes(), true, facts, winding_warning)))
 }
 
 #[pyfunction]
-#[pyo3(signature = (path, limits, projection=true))]
+#[pyo3(signature = (path, limits, projection=true, inspect_winding=false))]
 fn read_opening(
     py: Python<'_>,
     path: String,
     limits: [usize; 6],
     projection: bool,
+    inspect_winding: bool,
 ) -> PyResult<Option<PythonOpening<'_>>> {
     let result = py.allow_threads(move || {
         let file = File::open(path).map_err(|e| PyOSError::new_err(e.to_string()))?;
@@ -591,14 +715,16 @@ fn read_opening(
         .read_to_end(&mut bytes)
         .map_err(|e| PyOSError::new_err(e.to_string()))?;
         check(bytes.len(), limits[0], "XML file size").map_err(PyValueError::new_err)?;
-        project(bytes, limits, projection).map_err(PyValueError::new_err)
+        project(bytes, limits, projection, inspect_winding).map_err(PyValueError::new_err)
     })?;
-    Ok(result.map(|(bytes, projected, facts)| (PyBytes::new(py, &bytes), projected, facts)))
+    Ok(result.map(|(bytes, projected, facts, winding_warning)| {
+        (PyBytes::new(py, &bytes), projected, facts, winding_warning)
+    }))
 }
 
 #[pymodule]
 fn _xml_reader(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("API_VERSION", 1)?;
+    module.add("API_VERSION", 2)?;
     module.add_function(wrap_pyfunction!(read_opening, module)?)?;
     Ok(())
 }

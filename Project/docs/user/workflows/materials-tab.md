@@ -17,6 +17,8 @@ The **Materials** tab assigns existing Unreal materials to the plant's base mesh
 
 Use the complete Object Path, such as `/Game/MI_Bark.MI_Bark`. SpeedAssembly blocks conversion while required material assignments are missing.
 
+If multiple rows use the same Unreal material path, SpeedAssembly exports those faces in one Base Mesh section. Each row still applies its own UDIM settings.
+
 ## Choose a material mode for repeated parts
 
 Under **Instanced Part Materials**, choose **Part Material Mode** for each mesh.

@@ -16,6 +16,11 @@ save. Ordinary operator autosave preserves the Advanced session; main edits
 update its final Wind Data. Camera/display/expansion state stays in Qt.
 Legacy can reuse discovery's Wind result.
 
+The experimental terminal export uses the same Source Structure snapshot for
+Wind Data and tip matching. `skeleton_processing.py` appends unweighted
+joints and rebuilds skeletal support primvars. `wind_authoring.py` resolves
+their incoming taper and inherited wind groups.
+
 `opening_xml.read_source_structure` owns structural XML loading and source
 transform preparation. `source_extraction.SourceStructure` exposes named Bone
 sections, Spine samples and authored joint identities. Force Wind inspection
@@ -105,6 +110,8 @@ Main systems:
 - `src/xml_to_usda/usda_authoring.py` - authors the final USDA structure; a
   skeletal result uses `NaniteAssemblyRootAPI` only while resolved instanced
   parts remain, otherwise the same root contains an ordinary `UsdSkel` asset.
+  Base Mesh bindings with the same resolved Unreal material path share one
+  section after piece-local UDIM resolution.
 - `src/xml_to_usda/usda_writer.py` - writes USDA through the shared authoring contract.
 - `src/xml_to_usda/conversion_service.py` and `src/xml_to_usda/conversion_orchestrator.py` - normalize caller intent and run conversions.
 - parts-library requests reuse one bundle path in `conversion_orchestrator.py`;
@@ -117,6 +124,10 @@ Main systems:
   styles reuse one question-button stylesheet in `qt_ui/theme.py`.
 - `src/xml_to_usda/fbx_adapter.py`, `src/xml_to_usda/_ufbx.c`, and `src/xml_to_usda/fbx_import_supervisor.py` - vendored ufbx integration and isolated helper-process control.
 - `src/xml_to_usda/discovery_service.py` and `src/xml_to_usda/source_discovery_worker_subprocess.py` - initial rows use the native opening projection without a full-model JSON cache. Authored skeletons use canonical normalization/orientation without geometry construction. Sources without a usable skeleton retain full canonical Scattered Parts analysis. XML at or above 5 MiB stays in a fresh worker, now carrying compatible authored Wind data with discovery. Leaf-only or invalid-Wind sources retain the existing separate Wind path.
+  The native reader also counts base-mesh triangles whose winding strongly
+  opposes all three authored corner normals before discarding the packed arrays.
+  The Python path checks the same facts in its full XML tree. Status shows the
+  count after source discovery and clears it when the source changes.
 - `src/xml_to_usda/cache_maintenance.py` - bounded runtime cache maintenance for job leftovers, FBX payloads, source-model caches, Proxy Source Projection caches, legacy Fracture Preview cache files, and stale cache temp files.
 - `src/xml_to_usda/proxy_mesh_service.py`, `src/xml_to_usda/fracture_service.py`, and related workers - companion workflows.
 - `src/xml_to_usda/qem_simplification.py` - shared topology-preserving `fast-simplification` QEM backend used by Proxy Mesh and Fracture Preview diagnostic geometry.

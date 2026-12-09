@@ -20,7 +20,9 @@ from .source_extraction import (
 )
 from .scattered_parts import ScatteredPartsAnalysis, analyze_scattered_parts
 from .skeleton_processing import strictly_vertical_joint_names
-from .source_analysis import discover_missing_bone_generator_groups, discover_part_prototypes, discover_source_materials
+from .source_analysis import (
+    discover_missing_bone_generator_groups, discover_part_prototypes, discover_source_materials, inspect_winding,
+)
 from .source_limits import DEFAULT_SOURCE_LIMITS, SourceLimits
 from .source_transform import build_source_transform
 from .xml_reader import analyze_xml, iterparse_source_xml, read_source_xml
@@ -35,11 +37,12 @@ class SourceOpeningFacts:
     strictly_vertical_joints: tuple[str, ...]
     skeleton_joint_count: int
     wind_data: DynamicWindData | None
+    winding_warning: tuple[int, int, str] | None
 
 
 def inspect_source_opening(input_path: str, *, is_ground_cover: bool = False) -> SourceOpeningFacts:
     """Inspect the facts needed at opening, without settings or full-model caching."""
-    opening = _read_native_opening(input_path)
+    opening = _read_native_opening(input_path, check_winding=True)
     document = opening.document if opening is not None else read_source_xml(input_path)
     analysis = analyze_xml(document)
     source_transform = build_source_transform(
@@ -50,7 +53,7 @@ def inspect_source_opening(input_path: str, *, is_ground_cover: bool = False) ->
     if not skeleton and opening is not None and opening.projected:
         # An unusable rest pose cannot establish the skeletal exclusion. Full
         # geometry must be available before canonical Scattered Parts analysis.
-        opening = _read_native_opening(input_path, projection=False)
+        opening = _read_native_opening(input_path, projection=False, check_winding=True)
         document = opening.document if opening is not None else read_source_xml(input_path)
         analysis = analyze_xml(document)
     if skeleton:
@@ -81,6 +84,7 @@ def inspect_source_opening(input_path: str, *, is_ground_cover: bool = False) ->
     return SourceOpeningFacts(
         materials, prototypes, discover_missing_bone_generator_groups(input_path, document=document),
         scattered_parts, strictly_vertical_joint_names(skeleton), len(skeleton), wind_data,
+        opening.winding_warning if opening is not None else inspect_winding(document),
     )
 
 
@@ -110,10 +114,11 @@ class _NativeOpening:
     materials: tuple[BaseMaterialOverride, ...] | None = None
     prototypes: tuple[PrototypeDiscoveryEntry, ...] | None = None
     instance_count: int | None = None
+    winding_warning: tuple[int, int, str] | None = None
 
 
 def _read_native_opening(
-    input_path: str, *, projection: bool = True,
+    input_path: str, *, projection: bool = True, check_winding: bool = False,
     limits: SourceLimits = DEFAULT_SOURCE_LIMITS,
 ) -> _NativeOpening | None:
     # Keep native loading at the actual XML action, including in frozen workers.
@@ -125,17 +130,17 @@ def _read_native_opening(
         if getattr(sys, 'frozen', False):
             raise RuntimeError('Packaged Rust XML reader is missing; rebuild the application.') from exc
         return None
-    if getattr(native, 'API_VERSION', None) != 1:
+    if getattr(native, 'API_VERSION', None) != 2:
         raise RuntimeError('Rust XML reader API mismatch; rebuild the native module.')
     payload = native.read_opening(str(input_path), (
         limits.max_xml_bytes, limits.max_xml_depth, limits.max_packed_field_values,
         limits.max_total_packed_values, limits.max_repeated_part_instances,
         limits.max_mesh_face_vertex_entries,
-    ), projection)
+    ), projection, check_winding)
     if payload is None:
         logging.getLogger(__name__).debug('Using canonical XML reader for source encoding/structure: %s', input_path)
         return None
-    xml, projected, facts = payload
+    xml, projected, facts, winding_warning = payload
     root = ET.fromstring(xml)
     materials = prototypes = count = None
     if facts is not None:
@@ -146,5 +151,5 @@ def _read_native_opening(
         ) for source_id, name, instances in raw_prototypes)
     return _NativeOpening(
         SourceXmlDocument(str(input_path), root.tag, ET.ElementTree(root)),
-        projected, materials, prototypes, count,
+        projected, materials, prototypes, count, winding_warning,
     )

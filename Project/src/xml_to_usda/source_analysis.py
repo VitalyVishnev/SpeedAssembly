@@ -13,11 +13,67 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from dataclasses import replace
+from math import hypot
 
 from .models import BaseMaterialOverride, CanonicalTreeModel, ObservedXmlSchemaReport, PrototypeDiscoveryEntry, SourceXmlDocument
 from .normalizer import normalize_to_canonical
 from .skeleton_rules import parse_generator_label
 from .xml_reader import analyze_xml, iterparse_source_xml, read_source_xml
+
+
+def inspect_winding(document: SourceXmlDocument) -> tuple[int, int, str] | None:
+    """Check explicit base-mesh corner normals when the native reader is unavailable."""
+    triangles = meshes = 0
+    example = ""
+    for obj in document.tree.iter("Object"):
+        count = _count_opposing_triangles(obj)
+        if count:
+            triangles += count
+            meshes += 1
+            if not example:
+                example = obj.get("Name") or f"Object {obj.get('ID', '?')}"
+    return (triangles, meshes, example) if triangles else None
+
+
+def _count_opposing_triangles(obj: ET.Element) -> int:
+    points = obj.find("Points")
+    vertices = obj.find("Vertices")
+    if points is None or vertices is None:
+        return 0
+
+    def vectors(node: ET.Element, fields: tuple[str, str, str]):
+        axes = [(node.findtext(field) or "").split() for field in fields]
+        return [tuple(map(float, coordinate)) for coordinate in zip(*axes, strict=True)]
+
+    count = 0
+    try:
+        normals = vectors(vertices, ("NormalX", "NormalY", "NormalZ"))
+        if not normals:
+            return 0
+        positions = vectors(points, ("X", "Y", "Z"))
+        for block in obj.findall("Triangles"):
+            normal_text = block.findtext("VertexIndices") or ""
+            point_text = block.findtext("PointIndices") or block.findtext("TriangleIndices") or normal_text
+            point_ids = [int(value) for value in point_text.replace(",", " ").split()]
+            normal_ids = [int(value) for value in normal_text.replace(",", " ").split()]
+            if len(point_ids) != len(normal_ids) or len(point_ids) % 3:
+                return 0
+            if min(point_ids, default=0) < 0 or min(normal_ids, default=0) < 0:
+                return 0
+            for start in range(0, len(point_ids), 3):
+                a, b, c = (positions[index] for index in point_ids[start:start + 3])
+                x, y, z = (second - first for first, second in zip(a, b))
+                u, v, w = (third - first for first, third in zip(a, c))
+                fx, fy, fz = y * w - z * v, z * u - x * w, x * v - y * u
+                face_length = hypot(fx, fy, fz)
+                corner_normals = (normals[index] for index in normal_ids[start:start + 3])
+                if all(fx * nx + fy * ny + fz * nz < -0.5 * face_length * hypot(nx, ny, nz)
+                       for nx, ny, nz in corner_normals):
+                    count += 1
+    except (ValueError, IndexError):
+        # Malformed geometry belongs to canonical validation.
+        return 0
+    return count
 
 
 def inspect_source(input_path: str) -> ObservedXmlSchemaReport:

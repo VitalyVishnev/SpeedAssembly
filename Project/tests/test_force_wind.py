@@ -15,6 +15,50 @@ from xml_to_usda.settings_service import GuiSettingsSnapshot, WindGroupSettingRe
 from xml_to_usda.worker_file_protocol import read_worker_payload, write_worker_payload_atomic
 
 
+def test_terminal_push_markers_preserve_skinning_and_cover_physical_branch_ends(tmp_path):
+    from xml_to_usda.models import ExportMetadata, Matrix4d, MeshData, TreeAsset, Vector3
+    from xml_to_usda.opening_xml import read_source_structure
+    from xml_to_usda.skeleton_processing import orient_skeleton_x, validate_skeleton, validate_skinning
+    from xml_to_usda.wind_authoring import with_terminal_push_bones
+
+    source = tmp_path / "tip.xml"
+    source.write_text('''<SpeedTreeRaw units="m" upAxis="Y">
+        <Objects><Object ID="1" AbsX="0" AbsY="0" AbsZ="0">
+            <Spine Count="3"><X>0 0.9 1</X><Y>0 0 0</Y><Z>0 0 0</Z><Radius>0.02 0.01 0.002</Radius></Spine>
+        </Object></Objects>
+        <Bones>
+            <Bone ID="10" StartX="0" StartY="0" StartZ="0" EndX="1" EndY="0" EndZ="0" Radius="0.02"/>
+            <Bone ID="20" ParentID="10" StartX="0.5" StartY="0" StartZ="0" EndX="0.5" EndY="0.5" EndZ="0" Radius="0.005"/>
+        </Bones>
+    </SpeedTreeRaw>''', encoding="utf-8")
+    end = Vector3(1, 0, 0)
+    skeleton = orient_skeleton_x((
+        Joint("root", source_id=10, generator_level=0, bind_end_transform=Matrix4d.from_translation(end)),
+        Joint("side", source_id=20, parent="root", generator_level=0,
+              bind_transform=Matrix4d.from_translation(Vector3(0.5, 0, 0)),
+              bind_end_transform=Matrix4d.from_translation(Vector3(0.5, 0.5, 0))),
+    ))
+    mesh = MeshData("Mesh", (Vector3(0.5, 0, 0), Vector3(0.9, 0.1, 0), end), (3,), (0, 1, 2),
+                    skel_joint_indices=(0, 0, 0), skel_joint_weights=(1, 1, 1), skel_element_size=1)
+    model = TreeAsset(ExportMetadata(str(source), None), (), (), mesh, skeleton, ())
+    wind = prepare_wind_export(skeleton, profile=FORCE_BASED)
+    wind = replace(wind, simulation_groups=(replace(wind.simulation_groups[0], force=ForceWindSettings()),))
+    result = with_terminal_push_bones(model, wind, read_source_structure(str(source)))
+    root_tip, side_tip = result.skeleton[len(skeleton):]
+    assert result.skeleton[:len(skeleton)] == skeleton
+    assert root_tip.parent == "root" and root_tip.bind_translate == end
+    assert side_tip.parent == "side" and side_tip.bind_translate == Vector3(0.5, 0.5, 0)
+    assert not [issue for issue in (*validate_skeleton(result.skeleton), *validate_skinning(result)) if issue.severity == "error"]
+    assert len(set(result.skeletal_support_primvars.capture_paths)) == len(result.skeleton)
+    assert result.dynamic_wind.simulation_groups == wind.simulation_groups
+    root_wind, side_wind = result.dynamic_wind.joint_assignments[len(skeleton):]
+    assert root_wind.simulation_group_index == side_wind.simulation_group_index == 0
+    assert root_wind.sample_distances_m == pytest.approx((0, 0.9, 1))
+    assert root_wind.radius_samples_m[-1] == pytest.approx(0.002)
+    assert side_wind.radius_samples_m == pytest.approx((0.005, 0.005))
+    assert result.base_mesh is mesh
+
+
 def test_force_json_and_usd_preserve_overrides_units_and_joint_identity(tmp_path):
     skeleton = (Joint("root", generator_level=0), Joint("tip", parent="root", generator_level=1))
     data = build_dynamic_wind_data(skeleton)
@@ -44,6 +88,22 @@ def test_force_json_and_usd_preserve_overrides_units_and_joint_identity(tmp_path
     write_worker_payload_atomic(target, data)
     assert read_worker_payload(target) == data
     assert wind_data_from_settings(asdict(data)).simulation_groups == data.simulation_groups
+
+
+def test_force_usd_radius_profile_survives_float32_collisions():
+    skeleton = (Joint('root', generator_level=0), Joint('tip', parent='root', generator_level=1))
+    data = prepare_wind_export(skeleton, profile=FORCE_BASED)
+    root, tip = data.joint_assignments
+    tip = replace(tip, segment_length_m=0.25,
+                  radius_samples_m=(0.02, 0.015, 0.01),
+                  sample_distances_m=(0, 0.249999999, 0.25))
+    _, lines = wind_usd_fields(replace(data, joint_assignments=(root, tip)), meters_per_unit=0.01)
+    stage = Usd.Stage.CreateInMemory()
+    assert stage.GetRootLayer().ImportFromString('#usda 1.0\ndef Skeleton "Tree"\n{\n'+'\n'.join(lines)+'\n}')
+    prim = stage.GetPrimAtPath('/Tree')
+    assert list(prim.GetAttribute('unreal:dynamicWind:jointSampleCounts').Get()) == [0, 2]
+    assert list(prim.GetAttribute('unreal:dynamicWind:jointSampleDistances').Get()) == [0, 25]
+    assert list(prim.GetAttribute('unreal:dynamicWind:jointRadiusSamples').Get()) == pytest.approx([2, 1])
 
 
 def test_profile_settings_survive_switching_and_restart(qtbot, tmp_path):

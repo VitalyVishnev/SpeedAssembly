@@ -876,6 +876,7 @@ class ConversionRequest:
 
     wind_profile: str = LEGACY
     wind_data: "DynamicWindData | None" = None
+    experimental_terminal_bones: bool = False
 
 
 @dataclass(frozen=True, slots=True)
