@@ -29,6 +29,7 @@ from .models import (
     SkinningQuality,
     UdimMaterialSetting,
 )
+from .output_resolution import resolve_conversion_outputs
 from .wind_profiles import LEGACY
 
 
@@ -76,6 +77,7 @@ def prepare_conversion_plan(
             conversion_mode=resolved_conversion_mode,
         )
         validate_conversion_request(request)
+        resolve_conversion_outputs(request)
         return ConversionLaunchPlan(request=request, run_async=True)
     if not resolved_output_path:
         raise ValueError("Select an output USDA path.")
@@ -138,6 +140,7 @@ def prepare_conversion_plan(
         fbx_cache_max_bytes=fbx_cache_max_bytes,
         fbx_cache_max_age_seconds=fbx_cache_max_age_seconds,
     )
+    resolve_conversion_outputs(request)
     return ConversionLaunchPlan(
         request=request,
         run_async=_should_run_async(

@@ -2,6 +2,14 @@
 
 The codebase is organized around one deterministic conversion system with different execution strategies around the edges.
 
+`output_resolution.resolve_conversion_outputs` checks all destinations before
+the first conversion. The GUI and CLI also run it during planning. The naming
+path supplies the asset stem. The destination is a file or a parts folder.
+Wind and Proxy check their destinations against the source before writing.
+`atomic_file.write_text_atomic` publishes complete text files for settings,
+presets, the Qt shell, Wind, Proxy and PVE. Streaming USDA keeps its own
+partial-file lifecycle in `usda_writer.py`.
+
 Wind profiles share group assignment but retain independent settings.
 `wind_profiles.py` owns the Force Based field contract; `wind_authoring.py`
 resolves incoming-joint structural sections and prepares one Wind Data model

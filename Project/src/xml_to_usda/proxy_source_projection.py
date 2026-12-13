@@ -37,7 +37,7 @@ from .source_transform import build_source_transform
 from .xml_reader import packaged_xml_parser_adapter_enabled, read_source_xml
 
 
-PROXY_SOURCE_PROJECTION_CACHE_SCHEMA_VERSION = 4
+PROXY_SOURCE_PROJECTION_CACHE_SCHEMA_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -214,7 +214,7 @@ def _extract_proxy_mesh_library(
                 mesh_id=int(mesh_id),
                 name=mesh.attrib.get("Name", f"Mesh_{mesh_id}"),
                 mesh=mesh_data,
-                original_scale=_read_positive_float(lod.attrib.get("OriginalScale")),
+                original_scale=source_extraction.read_positive_float(lod.attrib.get("OriginalScale")),
             )
         )
     return tuple(entries)
@@ -248,11 +248,6 @@ def _find_first_attr(root: ET.Element, attr_name: str) -> str | None:
         if attr_name in elem.attrib:
             return elem.attrib[attr_name]
     return None
-
-
-def _read_positive_float(raw: str | None) -> float | None:
-    value = source_extraction.parse_float_value(raw)
-    return value if value is not None and value > 0.0 else None
 
 
 def _ordered_sections(sections_by_material: dict[int, list[int]]) -> tuple[MeshSection, ...]:

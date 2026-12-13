@@ -13,6 +13,8 @@ from typing import Any, Mapping, TypeVar
 
 from importlib.resources import files
 
+from ..atomic_file import write_text_atomic
+
 BUTTON_OUTLINE_COLOR = "#25000000"
 
 DOCUMENTATION_BUTTON_STYLE = f"""
@@ -144,9 +146,7 @@ def theme_to_payload(theme: _ThemeBase) -> dict[str, Any]:
 
 
 def write_theme_payload(path: str | Path, payload: Mapping[str, Any]) -> None:
-    target_path = Path(path)
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_text_atomic(Path(path), json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 def resolve_theme_asset(theme: _ThemeBase, relative_path: str) -> Path:

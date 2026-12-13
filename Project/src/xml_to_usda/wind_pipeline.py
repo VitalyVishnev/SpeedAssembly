@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from .dynamic_wind import build_dynamic_wind_data, write_dynamic_wind_json
 from .models import ConversionMode, DynamicWindData, DynamicWindSimulationGroup, Joint, ScatteredRigMode, WindJsonResult
 from .opening_xml import read_authored_wind_skeleton, read_source_structure
+from .output_resolution import ensure_output_path_allowed
 from .source_extraction import SourceStructure
 from .wind_profiles import FORCE_BASED, LEGACY
 
@@ -41,6 +44,7 @@ def generate_wind_json(
     root_name: str | None = None,
     data: DynamicWindData | None = None,
 ) -> WindJsonResult:
+    ensure_output_path_allowed(Path(output_path), protected=(input_path,))
     structure = read_source_structure(input_path) if profile == FORCE_BASED else None
     skeleton = _load_wind_skeleton(
         input_path,

@@ -52,6 +52,12 @@ def test_tutorial_prompt_is_a_child_callout_and_stays_within_the_window(qtbot, t
     assert load_ui_shell_state(tmp_path / "ui_next_state.json").help_prompt_dismissed is True
 
 
+def test_invalid_window_geometry_keeps_the_saved_tab(tmp_path):
+    path = tmp_path / "ui_next_state.json"
+    path.write_text('{"width": null, "y": 1e40, "active_tab_name": "Materials"}', encoding="utf-8")
+    assert load_ui_shell_state(path) == UiShellState(active_tab_name="Materials")
+
+
 def test_tutorial_prompt_reappears_for_a_new_build_signature(tmp_path) -> None:
     state_path = tmp_path / "ui_next_state.json"
     state_path.write_text(

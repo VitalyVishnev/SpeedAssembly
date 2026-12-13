@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import numpy as np
     from .viewport_scene import ViewportScene
 
+from .atomic_file import write_text_atomic
 from .mesh_pruning import DEFAULT_BRANCH_PRUNE_AGGRESSION, select_large_connected_face_indices
 from .models import CanonicalTreeModel, GeometryBuffer, MeshData, Prototype, Quaternion, Vector3
 from .models import ConversionMode, ConversionRequest, CpuProfile, OutputMode
@@ -633,18 +634,8 @@ def export_proxy_usda(
         if proxy_output_path.strip()
         else derive_proxy_usda_output_path(input_path, output_path)
     )
-    ensure_output_path_allowed(proxy_path)
-    proxy = generate_proxy_mesh(model, settings)
-    root_name = make_stable_prim_name(proxy_path.stem, fallback="Proxy")
-    usda_text = render_proxy_usda(proxy, root_name=root_name)
-    proxy_path.parent.mkdir(parents=True, exist_ok=True)
-    proxy_path.write_text(usda_text, encoding="utf-8")
-    return ProxyMeshExportResult(
-        input_path=input_path,
-        output_path=str(proxy_path),
-        proxy=proxy,
-        usda_text=usda_text,
-    )
+    ensure_output_path_allowed(proxy_path, protected=(input_path, output_path))
+    return _write_proxy_usda(generate_proxy_mesh(model, settings), input_path, proxy_path)
 
 
 def export_generated_proxy_usda(
@@ -660,11 +651,14 @@ def export_generated_proxy_usda(
         if proxy_output_path.strip()
         else derive_proxy_usda_output_path(input_path, output_path)
     )
-    ensure_output_path_allowed(proxy_path)
+    ensure_output_path_allowed(proxy_path, protected=(input_path, output_path))
+    return _write_proxy_usda(proxy, input_path, proxy_path)
+
+
+def _write_proxy_usda(proxy: ProxyMeshResult, input_path: str, proxy_path: Path) -> ProxyMeshExportResult:
     root_name = make_stable_prim_name(proxy_path.stem, fallback="Proxy")
     usda_text = render_proxy_usda(proxy, root_name=root_name)
-    proxy_path.parent.mkdir(parents=True, exist_ok=True)
-    proxy_path.write_text(usda_text, encoding="utf-8")
+    write_text_atomic(proxy_path, usda_text)
     return ProxyMeshExportResult(
         input_path=input_path,
         output_path=str(proxy_path),

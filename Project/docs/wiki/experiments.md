@@ -1,5 +1,24 @@
 # Experiments
 
+## SimpleTree file comparison, 2026-12-13
+
+Before and after the output and persistence changes, the source run wrote
+identical bytes from `SimpleTree_01.xml` with default Skeletal Assembly,
+both Wind profiles, PVE and Proxy at resolution 32 and 5,000 target faces.
+The SHA-256 values below compare local runs against `6cee68c`.
+
+```text
+Force.json 0910c8f11d59231be761050eb3fa003fb5006853c628a7d89d5990d1c23c3ad2
+Growth.json 2be16071374a668826d43613ce45b3f6b2ad92ca64ac8995c53a74f250baa226
+Legacy.json 6bc90abf0e3dbae4f8907e0b443c071d4916a61d69cb082e26b00a869d21bb8d
+Tree.usda add7a5b71aab908a949c16eae0e531bc012399045203f3b6f984329c51b9b78a
+Tree_proxy.usda 43f870a1f2a82d06f81f025b9a9f297e4f98ac8354331d40f5678c2dc40c5992
+```
+
+Archived the historical SwordFern marker probes and hashes in
+`<archive>/swordfern_radius_check_2026-12-07`. Copy the scripts to scratch
+before running them. The original probes assume local inputs.
+
 ## SwordFern terminal joints for Push Capsule, 2026-12-07
 
 The first experimental export extended the baked Force Based skeletal rig at

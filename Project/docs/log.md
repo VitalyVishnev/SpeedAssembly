@@ -1129,3 +1129,12 @@ under `docs/raw/`; Git retains per-change detail.
   and one material slot on both the base mesh and the final assembly.
 - Passed 689 source tests, 27 packaged contracts and all three Package smokes.
   The packaged worker reproduced the imported SwordFern USDA byte for byte.
+
+## 2026-12-13
+
+- Removed obsolete PyInstaller specifications and duplicate launch scripts.
+  The current build generates `SpeedAssembly.spec` and uses `launch_qt_gui.py`.
+- Recorded destination checks, atomic file replacement, Qt state recovery
+  and the Proxy scale fix. Five SimpleTree outputs matched the prior bytes.
+- Passed 692 source tests, 27 packaged contracts and all three Package
+  smoke scenarios. Verified that the ZIP contains the tested executable.

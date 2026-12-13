@@ -29,6 +29,20 @@ from xml_to_usda.settings_service import (
 )
 
 
+def test_failed_settings_replace_preserves_the_previous_snapshot(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    save_gui_settings(path, GuiSettingsSnapshot(last_input_path="Maple.xml"))
+
+    def deny_replace(self, target):
+        raise PermissionError(target)
+
+    monkeypatch.setattr(Path, "replace", deny_replace)
+    with pytest.raises(PermissionError):
+        save_gui_settings(path, GuiSettingsSnapshot())
+    assert load_gui_settings(path).last_input_path == "Maple.xml"
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_load_gui_settings_returns_defaults_for_missing_file(tmp_path: Path) -> None:
     snapshot = load_gui_settings(tmp_path / "missing.json")
 

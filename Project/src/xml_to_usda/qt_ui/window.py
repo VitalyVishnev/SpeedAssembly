@@ -70,6 +70,7 @@ from ..fbx_payload_cache import (
 )
 from ..gui_formatters import format_wind_group_summary, format_wind_json_result
 from ..models import CleanupPolicy, ConversionMode, ConversionRequest, DynamicWindData, OutputMode, PrototypeSourceMode, ScatteredRigMode
+from ..output_resolution import OutputPathError
 from ..proxy_mesh_service import (
     ProxyMeshError,
     ProxyMeshResult,
@@ -240,18 +241,17 @@ def _scattered_rig_mode_label(mode: ScatteredRigMode) -> str:
 
 def _conversion_mode_tooltip(mode_key: str) -> str:
     return {
-        "skeletal_assembly": "Full skeletal Nanite Assembly. Keeps skeletons and repeated parts for the main UE path.",
-        "skeletal_parts": "Writes reusable skeletal prototype files. Fewer assembly fields; more useful for part libraries.",
-        "static_assembly": "Writes a rigid static Nanite Assembly. No skeleton; simpler output for non-skinned vegetation.",
-        "static_parts": "Writes reusable static prototype files. No assembly, instancer, skeleton, or skinning data.",
+        "skeletal_assembly": "Export a skeletal Nanite Assembly with the tree skeleton and instanced parts.",
+        "skeletal_parts": "Export each unique part as a separate USDA file with its own skeleton.",
+        "static_assembly": "Export a rigid Nanite Assembly with instanced parts and no skeleton.",
+        "static_parts": "Export each unique part as a separate static mesh in USDA format.",
         "pve_growth": "Exports branch hierarchy and radii as JSON for Unreal Engine 5.8's Growth Data Loader.",
-    }.get(mode_key, "Conversion output shape. Lower complexity omits contracts; higher fidelity keeps assembly structure.")
+    }.get(mode_key, "Choose what to export.")
 
 
 class ConversionActionButton(QPushButton):
     def set_mode_caption(self, caption: str) -> None:
         self._mode_caption = caption
-        self.setAccessibleDescription(caption)
         self.update()
 
     def paintEvent(self, event) -> None:  # type: ignore[override]
@@ -1000,7 +1000,7 @@ class MainWindow(QWidget):
         self._apply_help_prompt_state()
         self._apply_operator_state_to_widgets()
         self._apply_saved_active_tab()
-        self._set_log(self._startup_log_text())
+        self._set_log(f"{application_title()}\n{build_details()}")
         self._apply_runtime_cleanup_summary()
         self._apply_fbx_cache_startup_summary()
         self._apply_cache_maintenance_startup_summary()
@@ -1132,7 +1132,7 @@ class MainWindow(QWidget):
         self.source_button = QPushButton("Input XML", self)
         self.source_button.setObjectName("FileButton")
         self.source_button.clicked.connect(self.browse_input)
-        self.source_button.setToolTip("Choose the SpeedTree Raw XML source. Empty cannot convert; filled loads tree parameters.")
+        self.source_button.setToolTip("Open a SpeedTree Raw XML file to load its wind groups, geometry and materials.")
         self.output_button = QPushButton("Output USDA", self)
         self.output_button.setObjectName("FileButton")
         self.output_button.clicked.connect(self.browse_output)
@@ -1150,6 +1150,7 @@ class MainWindow(QWidget):
         self.parts_folder_button = QCheckBox("Create Parts Folder", self)
         self.parts_folder_button.setObjectName("PartsFolderButton")
         self.parts_folder_button.setChecked(True)
+        self.parts_folder_button.toggled.connect(self._update_action_state)
         self.parts_folder_button.setToolTip(
             "On: write parts into an OutputStem_SkeletalParts or OutputStem_StaticParts subfolder. "
             "Off: write parts directly beside Output USDA."
@@ -1306,6 +1307,7 @@ class MainWindow(QWidget):
 
     def _build_conversion_mode_menu(self) -> QMenu:
         menu = QMenu(self)
+        menu.setToolTipsVisible(True)
         action_group = QActionGroup(menu)
         action_group.setExclusive(True)
         self._conversion_mode_actions: dict[str, QAction] = {}
@@ -1893,6 +1895,16 @@ class MainWindow(QWidget):
         self.convert_button.setText("Cancel" if self._conversion_running else convert_label)
         mode_label = _CONVERSION_MODE_LABELS.get(self._conversion_mode, "")
         self.convert_button.set_mode_caption("" if self._conversion_running else mode_label)
+        if self._conversion_running:
+            hint = "Cancel the current conversion."
+        elif not has_input:
+            hint = "Choose a SpeedTree Raw XML file to enable export."
+        elif not has_output:
+            hint = f"Choose an output {self._conversion_output_suffix()[1:].upper()} path to enable export."
+        else:
+            hint = f"{_conversion_mode_tooltip(self._conversion_mode)}\n{self._conversion_output_path()}"
+        self.convert_button.setToolTip(hint)
+        self.convert_button.setAccessibleDescription(hint)
         self.convert_button.setEnabled(self._conversion_running or (has_input and has_output))
         self.convert_mode_button.setEnabled(not self._conversion_running)
         self.parts_folder_button.setEnabled(not self._conversion_running)
@@ -2025,17 +2037,6 @@ class MainWindow(QWidget):
     def _attach_preview_viewport_trace(self, viewport, *, job: str) -> None:
         if hasattr(viewport, "set_trace_callback"):
             viewport.set_trace_callback(lambda kind, data, current_job=job: self._trace(kind, job=current_job, data=data))
-
-    def _startup_log_text(self) -> str:
-        return (
-            "SpeedAssembly is alive.\n\n"
-            "- Frameless shell\n"
-            "- Background cover/crop\n"
-            "- Glass panel\n"
-            "- Shared operator settings bridge\n"
-            "- Real conversion / wind action wiring\n\n"
-            "This pass adds tabbed Wind / Geometry / Materials panels, while keeping the left-side cards reserved."
-        )
 
     def open_log_dialog(self) -> None:
         if self._log_dialog is None:
@@ -2736,7 +2737,7 @@ class MainWindow(QWidget):
         output = Path(output_path)
         if not self.parts_folder_button.isChecked():
             return str(output.parent)
-        return str(output.with_suffix("").with_name(f"{output.stem}_{folder_suffix}"))
+        return str(output.parent / f"{output.stem}_{folder_suffix}")
 
     def _sync_parts_folder_button(self) -> None:
         self.parts_folder_button.setVisible(self._operator_state.conversion_mode in PARTS_FOLDER_SUFFIXES)
@@ -2762,8 +2763,9 @@ class MainWindow(QWidget):
             self._report_error("Missing input", message)
         elif message == "Select an output USDA path.":
             self._report_error("Missing output", message)
-        elif message == "Select an output JSON path.":
+        elif isinstance(exc, OutputPathError) or message == "Select an output JSON path.":
             self._report_error("Invalid output", message)
+            self.output_input.setFocus()
         elif message.startswith("Cannot convert until Unreal material paths are assigned"):
             self._report_error("Missing material assignments", message)
         else:

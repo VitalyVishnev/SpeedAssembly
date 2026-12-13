@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from ..dynamic_wind import write_dynamic_wind_json
 from ..models import Color4, DynamicWindData, DynamicWindSimulationGroup
+from ..output_resolution import ensure_output_path_allowed
 from ..wind_external_skeleton import (
     ExternalSkeletonChoicesRequest,
     ExternalSkeletonPreviewRequest,
@@ -807,7 +808,9 @@ class WindPreviewDialog(PreviewShellDialog):
         if preview is None:
             self.summary_label.setText("Load a Wind Preview source before generating JSON.")
             return
+        output_path = Path(self.output_path_edit.text().strip() or derive_wind_json_output_path(preview.input_path, ""))
         try:
+            ensure_output_path_allowed(output_path, protected=(preview.input_path,))
             dynamic_wind = prepare_wind_export(
                 preview.source_model.skeleton,
                 profile=self.profile,
@@ -818,7 +821,6 @@ class WindPreviewDialog(PreviewShellDialog):
         except ValueError as exc:
             self.set_error(str(exc))
             return
-        output_path = Path(self.output_path_edit.text().strip() or derive_wind_json_output_path(preview.input_path, ""))
         if output_path.exists():
             answer = QMessageBox.question(
                 self,
@@ -829,7 +831,11 @@ class WindPreviewDialog(PreviewShellDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        written = write_dynamic_wind_json(dynamic_wind, output_path)
+        try:
+            written = write_dynamic_wind_json(dynamic_wind, output_path)
+        except (OSError, ValueError) as exc:
+            self.set_error(f"Could not save Wind JSON to {output_path}. {exc}")
+            return
         self.output_path_edit.setText(str(written))
         self.summary_label.setText(f"Wrote Dynamic Wind JSON\n{written}")
         self._save_wind_session()

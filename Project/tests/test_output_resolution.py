@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from xml_to_usda.conversion_orchestrator import convert_request
 from xml_to_usda.models import ConversionRequest
 from xml_to_usda.output_resolution import (
     REPO_ROOT,
@@ -75,7 +76,18 @@ def test_output_resolution_rejects_writes_inside_vault() -> None:
 
 
 def test_skeletal_parts_output_directory_uses_output_file_stem() -> None:
+    dotted = Path("D:/exports/Tree.v2_StaticParts")
+    assert resolve_skeletal_parts_output_directory(dotted) == dotted
     assert resolve_skeletal_parts_output_directory(Path("D:/trees/SimpleTree_01_Branches.usda")) == Path(
         "D:/trees/SimpleTree_01_Branches"
     )
     assert resolve_skeletal_parts_output_directory(Path("D:/trees/ExistingFolder")) == Path("D:/trees/ExistingFolder")
+
+
+def test_batch_rejects_duplicate_destinations_before_reading_the_first_tree(tmp_path: Path) -> None:
+    request = ConversionRequest(
+        input_paths=("spring/Maple.xml", "fall/Maple.xml"), output_directory=str(tmp_path)
+    )
+    with pytest.raises(ValueError, match="share the same output"):
+        convert_request(request)
+    assert not list(tmp_path.iterdir())

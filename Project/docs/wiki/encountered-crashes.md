@@ -357,6 +357,16 @@ Evidence labels:
 - Regression gate: the probe must return the expected Interchange mesh
   sections and material slots, then shut down without a DDC error.
 
+### CR-020 - Invalid saved geometry interrupted Qt state loading
+
+- Date and evidence: 2026-12-13. Confirmed in the source loader before window
+  creation. No native crash observed.
+- Signature: `AttributeError` on a JSON list and `TypeError` on a null width.
+- Cause: `qt_ui/persistence.py` assumed a mapping and directly converted
+  coordinates to integers. It now reads object payloads and defaults invalid
+  geometry fields individually, keeping the active tab.
+- Gate: `test_invalid_window_geometry_keeps_the_saved_tab` and packaged startup.
+
 ## System rules derived from the incidents
 
 1. Keep heavy/native geometry in crash-isolated workers; when a native backend

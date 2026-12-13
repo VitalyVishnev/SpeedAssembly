@@ -5,6 +5,7 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
+from .atomic_file import write_text_atomic
 from .models import DynamicWindData, DynamicWindJointAssignment, DynamicWindSimulationGroup, Joint, SourceObject
 from .wind_profiles import FORCE_BASED, ForceWindSettings, force_group_payload, validate_force_settings, wind_profile
 
@@ -62,8 +63,7 @@ def build_dynamic_wind_data(
 
 def write_dynamic_wind_json(dynamic_wind: DynamicWindData, output_path: str | Path) -> Path:
     resolved_output = Path(output_path)
-    resolved_output.parent.mkdir(parents=True, exist_ok=True)
-    resolved_output.write_text(json.dumps(render_dynamic_wind_payload(dynamic_wind), indent=4), encoding="utf-8")
+    write_text_atomic(resolved_output, json.dumps(render_dynamic_wind_payload(dynamic_wind), indent=4))
     return resolved_output
 
 

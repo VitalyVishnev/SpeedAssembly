@@ -30,6 +30,14 @@ def _write_generator_level_sample(tmp_path: Path, generator_labels: tuple[str | 
     return sample_path
 
 
+def test_wind_export_cannot_replace_its_source(tmp_path: Path) -> None:
+    source = _write_generator_level_sample(tmp_path, ("Group_0", "Group_1"))
+    original = source.read_bytes()
+    with pytest.raises(ValueError, match="different output"):
+        generate_wind_json(str(source), str(tmp_path / "subdir" / ".." / source.name))
+    assert source.read_bytes() == original
+
+
 def test_wind_pipeline_inspects_generator_level_groups(tmp_path: Path) -> None:
     input_path = _write_generator_level_sample(
         tmp_path,

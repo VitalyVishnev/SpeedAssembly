@@ -10,6 +10,7 @@ should not absorb GUI behavior or low-level USDA authoring logic.
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 from .canonical_loader import load_resolved_assembly_model
 from .conversion_validation import validate_conversion_request
@@ -30,11 +31,7 @@ from .models import (
     UsdAssemblyDocument,
     ValidationIssue,
 )
-from .output_resolution import (
-    ensure_output_path_allowed,
-    resolve_output_path,
-    resolve_skeletal_parts_output_directory,
-)
+from .output_resolution import ensure_output_path_allowed, resolve_conversion_outputs
 from .runtime_paths import JobWorkspace, RuntimePaths, resolve_runtime_paths
 from .usda_writer import write_resolved_usda_document, write_usda_document
 from .wind_profiles import FORCE_BASED
@@ -106,12 +103,14 @@ def convert_request(
 
     results: list[ConversionResult] = []
     resolved_runtime_paths = runtime_paths or resolve_runtime_paths()
-    for input_path in request.input_paths:
+    for input_path, resolved_output, export_target in resolve_conversion_outputs(request):
         throw_if_cancelled(cancel_event)
         results.append(
             _convert_single_input(
                 request=request,
                 input_path=input_path,
+                resolved_output=resolved_output,
+                export_target=export_target,
                 telemetry_callback=telemetry_callback,
                 cancel_event=cancel_event,
                 runtime_paths=resolved_runtime_paths,
@@ -124,28 +123,21 @@ def _convert_single_input(
     *,
     request: ConversionRequest,
     input_path: str,
+    resolved_output: Path,
+    export_target: Path,
     telemetry_callback,
     cancel_event,
     runtime_paths: RuntimePaths,
 ) -> ConversionResult:
-    resolved_output = resolve_output_path(request, input_path)
-    export_target = (
-        resolve_skeletal_parts_output_directory(resolved_output)
-        if resolved_output is not None and request.conversion_mode in _PARTS_CONVERSION_MODES
-        else resolved_output
-    )
-    if export_target is not None:
-        ensure_output_path_allowed(export_target)
     if request.conversion_mode == ConversionMode.PVE_GROWTH:
         from .pve_growth import export_pve_growth
 
-        assert export_target is not None
         return export_pve_growth(input_path, export_target, cancel_event)
 
     job_workspace = JobWorkspace.create(
         runtime_paths,
         input_path=input_path,
-        output_path=str(export_target) if export_target is not None else None,
+        output_path=str(export_target),
         cleanup_policy=request.cleanup_policy,
     )
     runtime_telemetry = _wrap_runtime_telemetry_callback(telemetry_callback, job_workspace)
@@ -168,7 +160,7 @@ def _convert_single_input(
             orient_scattered_bones_from_instances=request.orient_scattered_bones_from_instances,
             fbx_cache_max_bytes=request.fbx_cache_max_bytes,
             fbx_cache_max_age_seconds=request.fbx_cache_max_age_seconds,
-            output_stem=resolved_output.stem if resolved_output is not None else None,
+            output_stem=resolved_output.stem,
             telemetry_callback=runtime_telemetry,
             cancel_event=cancel_event,
         )
@@ -208,7 +200,7 @@ def _convert_single_input(
             )
             return ConversionResult(
                 input_path=input_path,
-                output_path=str(export_target) if export_target is not None else None,
+                output_path=str(export_target),
                 diagnostics=diagnostics,
                 usda_document=None,
                 telemetry=(),
@@ -235,7 +227,7 @@ def _convert_single_input(
         diagnostics = _append_cleanup_warning((), job_workspace.finalize(status="cancelled"))
         return ConversionResult(
             input_path=input_path,
-            output_path=str(export_target) if export_target is not None else None,
+            output_path=str(export_target),
             diagnostics=diagnostics,
             usda_document=None,
             telemetry=(),
@@ -250,7 +242,7 @@ def _convert_single_input(
     diagnostics = _append_cleanup_warning(diagnostics, job_workspace.finalize(status="succeeded"))
     return ConversionResult(
         input_path=input_path,
-        output_path=str(export_target) if export_target is not None else None,
+        output_path=str(export_target),
         diagnostics=diagnostics,
         usda_document=usda_document,
         telemetry=(),

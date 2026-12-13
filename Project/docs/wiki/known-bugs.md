@@ -69,16 +69,20 @@ produce NaN vertices. The corrected test fragment rendered and baked.
 A future exporter needs both checks before export and a full-tree evaluation.
 See [CR-018](encountered-crashes.md#cr-018---pve-graph-evaluation-asserted-on-missing-bud-status).
 
-## OriginalScale validation differs between projections
+## Fixed: Proxy accepted infinite OriginalScale
 
-Code inspection during the 2026-10-18 extraction refactor found that Proxy's
-local positive-float parser accepts positive infinity; canonical extraction
-requires a finite positive OriginalScale. A malformed source could therefore
-scale the projections differently. No real asset failure reproduced.
-Locations: `proxy_source_projection.py::_read_positive_float` and
-`source_extraction.py::read_positive_float`. Preserved to keep this refactor
-behavior-identical. Review non-finite source validation as a separate change,
-with one shared contract and a malformed-input regression check.
+On 2026-12-13 a modified branch-level fixture reproduced NaN and infinite
+Proxy coordinates while canonical points stayed finite. Both now use
+`source_extraction.read_positive_float`. Proxy cache version 5 excludes
+older results. The shared extraction regression checks cold and cached points.
+
+## Fixed: Output collisions and dotted parts folders
+
+On 2026-12-13 Wind JSON replaced a disposable copy of SimpleTree XML when
+both paths matched. Wind now rejects that target. Conversion also checks
+input paths and batch duplicates before writing. The Parts resolver previously
+shortened `Tree.v2_StaticParts` to `Tree`. See `test_output_resolution.py`
+and `test_wind_pipeline.py`.
 
 ## Baseline inline-part material API warning
 

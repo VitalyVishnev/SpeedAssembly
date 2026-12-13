@@ -1,5 +1,17 @@
 # Decisions
 
+## Export destinations and saved state, 2026-12-13
+
+Reject source collisions and duplicate batch destinations before processing
+the first tree. For Parts, strip only a USD file suffix. Preserve existing
+directory names and dots in generated folders such as `Tree.v2_StaticParts`.
+The Convert tooltip shows the selected destination, including the folder option.
+
+Write each complete text payload to a unique file beside its destination,
+close it and replace the destination only on success. A write failure keeps
+the previous file. This guarantee applies to each file individually.
+Worker IPC retains its separate cleanup rules.
+
 ## Experimental terminal joints are contact markers, 2026-12-07
 
 Terminal Bones appends unweighted child joints at uncovered authored Bone End

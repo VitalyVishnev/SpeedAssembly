@@ -695,6 +695,8 @@ def test_shared_extraction_keeps_object_local_precision_order_and_root_binding(m
     from xml_to_usda import proxy_source_projection
     monkeypatch.setattr(proxy_source_projection, "_proxy_projection_cache_root", lambda: tmp_path / "cache")
     root = ET.parse(LEAFREFS_ON_BRANCH_LEVELS).getroot()
+    # An infinite scale must never introduce NaN coordinates in Proxy alone.
+    root.find(".//Meshes/Mesh/LOD").set("OriginalScale", "inf")
     obj = root.find(".//Object")
     obj.set("AbsX", "0.123456789012345")
     obj.find("Points/X").text = "0.0000000123456789 0.123456789012345 0"

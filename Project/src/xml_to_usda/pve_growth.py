@@ -1,8 +1,8 @@
 """Read SpeedTree source facts and write a validated UE 5.8 Growth Data file."""
 
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
+from .atomic_file import write_text_atomic
 from .job_control import throw_if_cancelled
 from .models import ConversionResult, ValidationIssue
 from .opening_xml import read_source_structure
@@ -51,14 +51,6 @@ def export_pve_growth(input_path: str, output_path: Path, cancel_event=None) -> 
         ))
 
     throw_if_cancelled(cancel_event)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=output_path.parent, delete=False) as stream:
-        temporary_path = Path(stream.name)
-    try:
-        temporary_path.write_text(payload + "\n", encoding="utf-8", newline="\n")
-        throw_if_cancelled(cancel_event)
-        temporary_path.replace(output_path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    write_text_atomic(output_path, payload + "\n", newline="\n", cancel_event=cancel_event)
     diagnostics.append(ValidationIssue("info", "pve_growth", f"{source}: {branches} branches, {points} points."))
     return ConversionResult(input_path, str(output_path), tuple(diagnostics))

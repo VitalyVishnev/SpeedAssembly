@@ -12,6 +12,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .atomic_file import write_text_atomic
 from .fracture_collision import FractureCollisionMode, FractureCollisionSettings
 from .fracture_preview_service import FracturePreviewSettings
 from .fracture_service import FractureSettings
@@ -148,7 +149,7 @@ def load_gui_settings(settings_path: str | Path) -> GuiSettingsSnapshot:
         return GuiSettingsSnapshot()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return GuiSettingsSnapshot()
     if not isinstance(payload, dict):
         return GuiSettingsSnapshot()
@@ -201,7 +202,6 @@ def load_gui_settings(settings_path: str | Path) -> GuiSettingsSnapshot:
 def save_gui_settings(settings_path: str | Path, snapshot: GuiSettingsSnapshot) -> None:
     """Write the current canonical GUI settings payload."""
     path = Path(settings_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
 
     payload: dict[str, object] = {
         "schema_version": GUI_SETTINGS_SCHEMA_VERSION,
@@ -239,7 +239,7 @@ def save_gui_settings(settings_path: str | Path, snapshot: GuiSettingsSnapshot) 
         payload["presets"] = _serialize_presets(snapshot.presets)
     if snapshot.wind_preview_session:
         payload["wind_preview_session"] = _serialize_wind_preview_session(snapshot.wind_preview_session)
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    write_text_atomic(path, json.dumps(payload, indent=2))
 
 
 def factory_default_preset() -> GuiPresetRecord:
@@ -256,10 +256,9 @@ def sorted_gui_presets(snapshot: GuiSettingsSnapshot) -> tuple[GuiPresetRecord, 
 def save_gui_preset(preset_path: str | Path, preset: GuiPresetRecord) -> None:
     """Write one preset to a portable JSON file."""
     path = Path(preset_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = _serialize_preset(preset)
     payload["name"] = preset.name
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    write_text_atomic(path, json.dumps(payload, indent=2))
 
 
 def load_gui_preset(preset_path: str | Path) -> GuiPresetRecord:

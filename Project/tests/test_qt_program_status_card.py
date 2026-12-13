@@ -368,6 +368,7 @@ def test_parts_folder_button_controls_output_directory_and_visibility(qtbot, tmp
     )
     qtbot.addWidget(window)
     output_path = tmp_path / "Tree.usda"
+    window.source_input.setText(str(tmp_path / "Tree.xml"))
     window.output_input.setText(str(output_path))
 
     assert isinstance(window.parts_folder_button, QCheckBox)
@@ -377,9 +378,11 @@ def test_parts_folder_button_controls_output_directory_and_visibility(qtbot, tmp
     assert not window.parts_folder_button.isHidden()
     assert window.parts_folder_button.isChecked()
     assert window._conversion_output_path() == str(tmp_path / "Tree_SkeletalParts")
+    assert window.convert_button.toolTip().endswith(window._conversion_output_path())
 
     window.parts_folder_button.setChecked(False)
     assert window._conversion_output_path() == str(tmp_path)
+    assert window.convert_button.toolTip().endswith(str(tmp_path))
 
     window.parts_folder_button.setChecked(True)
     window._set_conversion_mode("static_parts")

@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from pathlib import Path, PureWindowsPath
 
-from .models import ConversionRequest
+from .models import ConversionMode, ConversionRequest, PrototypeSourceMode
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VAULT_ROOT = REPO_ROOT / "vault"
 
 
-def resolve_output_path(request: ConversionRequest, input_path: str) -> Path | None:
+class OutputPathError(ValueError):
+    """The selected destination cannot safely receive this export."""
+
+
+def resolve_output_path(request: ConversionRequest, input_path: str) -> Path:
     if request.output_path:
         return Path(request.output_path)
 
@@ -48,18 +52,44 @@ def resolve_output_file_in_directory(output_dir: Path, file_name: str) -> Path:
 
 
 def resolve_skeletal_parts_output_directory(output_path: Path) -> Path:
-    if output_path.suffix:
+    if output_path.suffix.lower() in {".usd", ".usda"} and not output_path.is_dir():
         return output_path.with_suffix("")
     return output_path
 
 
-def ensure_output_path_allowed(output_path: Path) -> None:
-    if not VAULT_ROOT.exists():
-        return
+def ensure_output_path_allowed(output_path: Path, *, protected: tuple[str, ...] = ()) -> Path:
     resolved_output = output_path.resolve()
-    resolved_vault = VAULT_ROOT.resolve()
-    if resolved_output.is_relative_to(resolved_vault):
-        raise ValueError(f"Generated outputs must not be written inside the immutable vault: {resolved_output}")
+    if any(path and resolved_output == Path(path).resolve() for path in protected):
+        raise OutputPathError(f"Choose a different output path. This would replace an input or main export: {output_path}")
+    if resolved_output.is_relative_to(VAULT_ROOT.resolve()):
+        raise OutputPathError(f"Generated outputs must not be written inside the immutable vault: {resolved_output}")
+    return resolved_output
+
+
+def resolve_conversion_outputs(request: ConversionRequest) -> list[tuple[str, Path, Path]]:
+    """Check the entire batch before writing. Keep the naming path separate from the parts folder."""
+    parts = request.conversion_mode in {ConversionMode.SKELETAL_PARTS, ConversionMode.STATIC_PARTS}
+    sources = {Path(path).resolve() for path in request.input_paths}
+    sources.update(
+        Path(config.fbx_path).resolve() for config in request.prototype_source_configs
+        if config.mode == PrototypeSourceMode.FBX_FILE and config.fbx_path
+    )
+    destinations: dict[Path, str] = {}
+    outputs = []
+    for source in request.input_paths:
+        output = resolve_output_path(request, source)
+        destination = resolve_skeletal_parts_output_directory(output) if parts else output
+        target = ensure_output_path_allowed(destination)
+        if target in sources:
+            raise OutputPathError(f"Choose a different output path. This would overwrite a source file: {destination}")
+        if target in destinations:
+            raise OutputPathError(f"{destinations[target]} and {source} share the same output: {destination}")
+        if destination.exists() and destination.is_dir() != parts:
+            expected = "folder" if parts else "file"
+            raise OutputPathError(f"Choose an output {expected}: {destination}")
+        destinations[target] = source
+        outputs.append((source, output, destination))
+    return outputs
 
 
 def _ensure_usda_file_name(file_name: str) -> None:
