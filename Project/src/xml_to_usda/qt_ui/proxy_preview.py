@@ -41,6 +41,7 @@ from ..proxy_mesh_service import (
     DEFAULT_PROXY_POLYCOUNT,
     MAX_PROXY_DENSITY_RESOLUTION,
     PROXY_METHOD_DENSITY_FIELD,
+    PROXY_METHOD_TRIANGLE_CLOUD,
     ProxyMeshResult,
     ProxyMeshSettings,
 )
@@ -127,6 +128,16 @@ class ProxyPreviewDialog(PreviewShellDialog):
         settings_layout.addLayout(_slider_row(self.polycount_slider, self.polycount_spin))
 
         _add_group_header(settings_layout, settings_panel, "Extraction")
+        self.method_combo = QComboBox(settings_panel)
+        self.method_combo.addItem("Density Field", PROXY_METHOD_DENSITY_FIELD)
+        self.method_combo.addItem("Triangle Cloud", PROXY_METHOD_TRIANGLE_CLOUD)
+        self.method_combo.setCurrentIndex(max(0, self.method_combo.findData(settings.method)))
+        set_tooltip(
+            "Density Field wraps foliage volumes. Triangle Cloud samples Assembly Part faces "
+            "and generates separate triangles using local normal distributions. Both keep Base Mesh separate.",
+            self.method_combo,
+        )
+        settings_layout.addWidget(self.method_combo)
         self.inflation_slider, self.inflation_spin = _build_float_slider_row(
             settings_panel,
             minimum=0.1,
@@ -142,6 +153,28 @@ class ProxyPreviewDialog(PreviewShellDialog):
             self.inflation_slider,
             self.inflation_spin,
         )
+
+        self.triangle_scale_slider, self.triangle_scale_spin = _build_float_slider_row(
+            settings_panel, minimum=0.1, maximum=5.0, value=settings.triangle_scale, step=0.01, scale=100,
+        )
+        scale_label = QLabel("Triangle Scale", settings_panel)
+        set_tooltip(
+            "Scales each foliage triangle around its center. Lower reduces coverage. "
+            "Higher increases coverage. Base Mesh and triangle count stay fixed.",
+            scale_label, self.triangle_scale_slider, self.triangle_scale_spin,
+        )
+
+        def update_method():
+            density = self.method_combo.currentData() == PROXY_METHOD_DENSITY_FIELD
+            for control in (inflation_label, self.inflation_slider, self.inflation_spin):
+                control.setVisible(density)
+            for control in (scale_label, self.triangle_scale_slider, self.triangle_scale_spin):
+                control.setVisible(not density)
+
+        update_method()
+        self.method_combo.currentIndexChanged.connect(update_method)
+        settings_layout.addWidget(scale_label)
+        settings_layout.addLayout(_slider_row(self.triangle_scale_slider, self.triangle_scale_spin))
         settings_layout.addWidget(inflation_label)
         settings_layout.addLayout(_slider_row(self.inflation_slider, self.inflation_spin))
 
@@ -311,8 +344,11 @@ class ProxyPreviewDialog(PreviewShellDialog):
         if initial_proxy is not None:
             self.status_label.setText(_proxy_status_text(initial_proxy))
 
+        self.method_combo.currentIndexChanged.connect(lambda _index: self.regenerate())
         self.polycount_slider.sliderReleased.connect(self.regenerate)
         self.polycount_spin.editingFinished.connect(self.regenerate)
+        self.triangle_scale_slider.sliderReleased.connect(self.regenerate)
+        self.triangle_scale_spin.editingFinished.connect(self.regenerate)
         self.inflation_slider.sliderReleased.connect(self.regenerate)
         self.inflation_spin.editingFinished.connect(self.regenerate)
         self.density_resolution_slider.sliderReleased.connect(self.regenerate)
@@ -338,9 +374,10 @@ class ProxyPreviewDialog(PreviewShellDialog):
 
     def settings(self) -> ProxyMeshSettings:
         return ProxyMeshSettings(
-            method=PROXY_METHOD_DENSITY_FIELD,
+            method=self.method_combo.currentData(),
             final_polycount=int(self.polycount_spin.value()),
             bounds_inflation=float(self.inflation_spin.value()),
+            triangle_scale=float(self.triangle_scale_spin.value()),
             density_resolution=int(self.density_resolution_spin.value()),
             base_mesh_priority=float(self.base_priority_spin.value()),
             fuse_base_mesh_vertices=self.fuse_base_mesh_vertices_check.isChecked(),

@@ -1687,12 +1687,18 @@ Related files:
 - `src/xml_to_usda/proxy_source_projection.py`
 - `src/xml_to_usda/proxy_mesh_service.py`
 
-## Decision: Proxy UI exposes one density method with resolution up to 512
+## Decision: Proxy foliage extraction
 
-Density Field is the only supported operator-facing Proxy Mesh method. The
-Method control is hidden and UI requests always emit `density_field`; the
-internal `instance_bounds` path remains only as a diagnostic baseline. Density
-Resolution accepts `1..512`, and imported larger values clamp to 512.
+Proxy Preview defaults to Density Field. Triangle Cloud is opt-in. Settings persist
+`density_field` or `triangle_cloud`. Keep `instance_bounds` internal.
+Density Resolution accepts `1..512`. Clamp larger imported values to 512.
+
+Triangle Cloud uses QEM only on Base Mesh. Reserve its actual face count first.
+Reject exhausted budgets. Rebin foliage voxels until the occupied block count fits.
+Emit one independent triangle per block. Keep collision fitting separate.
+Show Triangle Scale for Triangle Cloud and Bounds Inflation for Density Field.
+Persist both independently. Scale each triangle about its centroid after extraction.
+Default to 1.0 to preserve existing output.
 
 High-resolution occupancy uses one bounded dense NumPy boolean grid. Prepared
 ellipsoid kernels are evaluated through their mathematically equivalent

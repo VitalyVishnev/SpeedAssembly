@@ -59,3 +59,4 @@ Project/samples/speedtree/BigSpruce/
 
 Project/src/xml_to_usda/_usda_numbers*.pyd
 Project/src/xml_to_usda/_pve_growth*.pyd
+Project/src/xml_to_usda/_triangle_cloud*.pyd

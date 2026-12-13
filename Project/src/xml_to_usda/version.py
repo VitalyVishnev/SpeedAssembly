@@ -10,7 +10,7 @@ import json
 import sys
 from importlib.resources import files
 
-__version__ = "0.7.0-beta"
+__version__ = "0.8.0-beta"
 
 
 def application_title() -> str:

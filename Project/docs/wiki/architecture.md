@@ -197,6 +197,23 @@ defaults to the companion path derived from the main Output USDA; an override
 is carried as the exact Proxy USDA destination through the existing worker
 request. A matching preview result is written directly without regenerating it.
 
+Triangle Cloud samples transformed Assembly Part triangles by longest-edge bisection.
+It accumulates area-weighted geometric normal tensors per voxel and fits an isotropic
+SGGX distribution. Each fixed 4×4×4 block emits one triangle at the mean occupied
+cell center. Its leg length is twice the cell width times the square root of occupancy.
+A fixed seed controls voxel selection, NDF sampling and spin.
+Transform indexed vertices into grid space once per instance. The PyO3 module
+`native/triangle_cloud` bisects each batch one level at a time. NumPy keeps
+the same stable reduction order with or without the extension.
+`ProxyMeshResult.cloud_points` holds the unscaled trailing foliage coordinates.
+Scale from these points on each edit to avoid drift. Reuse the Base Mesh,
+topology and collision guides while the XML revision and extraction settings match.
+
+UE 5.9 references: NaniteBuilder/Private/Cluster.cpp (`BrickToTriangle`) and
+NaniteUtilities/Public/SGGX.h (`FitIsotropic`). SkeletalMeshBuilder requests the
+regular Nanite fallback. This standalone approximation omits the cluster DAG,
+ray sampling, material splits and shifted block origins. It exports a static proxy.
+
 The Proxy density field uses a longest-axis grid capped at resolution `512`.
 Foliage ellipsoids are evaluated as equivalent quadratic forms into one dense
 NumPy boolean grid instead of a Python set of occupied coordinate tuples. The

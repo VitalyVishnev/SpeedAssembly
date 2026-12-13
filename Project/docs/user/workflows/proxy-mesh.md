@@ -22,7 +22,7 @@ The proxy is a companion to the visible plant. Keep it out of the main camera vi
 
 ![Preview Proxy Mesh highlighted in the Geometry tab](../assets/images/proxy-open-preview.png)
 
-3. Wait for the mesh, then adjust **Bounds Inflation** and **Density Resolution** to capture the foliage shape.
+3. Under **Extraction**, choose **Density Field** or **Triangle Cloud**. Adjust **Density Resolution**.
 4. Set **Final Polycount** and balance the trunk and foliage with **Base Mesh Priority**.
 5. Configure **Generate Collision**, its **Type**, **Height**, and **Width** if you need trunk collision.
 6. Check **Output Path** and click **Generate Proxy**.
@@ -35,9 +35,14 @@ Proxy generation is unavailable for leaf-only [Scattered Rig](scattered-rig.md) 
 
 ## Adjust the shape and polygon budget
 
-SpeedAssembly simplifies the base mesh's trunk and unique branches separately. For repeated parts, it builds volumes from their mesh bounds, merges them into a foliage surface, and simplifies that surface. It then combines the base and foliage results into one Proxy Mesh.
+SpeedAssembly simplifies the trunk and unique branches separately. Choose how to represent foliage.
 
-**Bounds Inflation** changes the size of the repeated-part volumes. **Density Resolution** controls how finely their combined shape is captured. Raise resolution when the crown loses important structure; increasing Final Polycount cannot restore details missing from the extracted surface.
+- **Density Field** builds a shared surface around repeated parts. **Bounds Inflation** scales their volumes.
+- **Triangle Cloud** samples Assembly Part faces and builds separate triangles. Voxel normal distributions control orientation. This experimental mode produces open surfaces. Shadow and distance-field quality in UE remains unverified.
+
+In **Silhouette Diff**, red marks excess coverage. Reduce **Triangle Scale** to shrink each triangle around its centroid. Increase it to fill gaps. Release the slider to update the cached cloud without rebuilding voxels.
+
+**Density Resolution** sets the grid resolution along the longest foliage axis. In **Triangle Cloud**, QEM applies only to the Base Mesh. If the cloud exceeds the remaining budget, SpeedAssembly increases voxel size. The result can fall below the target.
 
 **Final Polycount** is a target triangle count, not a guaranteed exact result. **Base Mesh Priority** reserves a share of that budget for the base mesh. Lower it to leave more triangles for foliage; raise it to retain more trunk and branch shape.
 
@@ -68,6 +73,7 @@ Collision fits use the original trunk geometry and skeleton, not the simplified 
     | Control | Effect | Default / range |
     | --- | --- | --- |
     | <span id="final-polycount"></span>**Final Polycount** | Target triangle count for the finished proxy. Lower values reduce detail; higher values retain more shape. The result may have fewer triangles or stop above the target when further simplification would damage topology. | 5,000; 6 to 100,000 |
+    | <span id="triangle-scale"></span>**Triangle Scale** | Scales foliage triangles around their centroids in Triangle Cloud. Keeps the trunk, collision and face count fixed. | 1.0 (0.1–5.0) |
     | <span id="bounds-inflation"></span>**Bounds Inflation** | Scales the volumes built from repeated-part bounds. Lower values tighten the foliage shape; higher values expand it and can join nearby volumes. Does not inflate the base mesh. | 1.0; 0.1 to 5.0 |
     | <span id="density-resolution"></span>**Density Resolution** | Voxel resolution along the longest axis of the foliage volume. Higher values capture finer structure but increase generation time and memory use. At high resolution, the surface can contain millions of triangles before simplification. | 64; 2 to 512 |
     | <span id="base-mesh-priority"></span>**Base Mesh Priority** | Share of the target budget reserved for base geometry when foliage is present. Lower values favor foliage; higher values preserve more trunk and branch geometry. | 0.33; 0 to 1 |

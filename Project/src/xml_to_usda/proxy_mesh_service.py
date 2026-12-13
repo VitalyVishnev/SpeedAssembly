@@ -41,6 +41,7 @@ from .skeleton_processing import tilt_tree_for_dynamic_wind
 DEFAULT_PROXY_POLYCOUNT = 5000
 BASE_MESH_FUSE_THRESHOLD_METERS = 0.001
 MAX_PROXY_DENSITY_RESOLUTION = 512
+PROXY_METHOD_TRIANGLE_CLOUD = "triangle_cloud"
 PROXY_METHOD_DENSITY_FIELD = "density_field"
 PROXY_METHOD_INSTANCE_BOUNDS = "instance_bounds"
 
@@ -64,6 +65,7 @@ class ProxyMeshSettings:
     method: str = PROXY_METHOD_DENSITY_FIELD
     final_polycount: int = DEFAULT_PROXY_POLYCOUNT
     bounds_inflation: float = 1.0
+    triangle_scale: float = 1.0
     density_resolution: int = 64
     base_mesh_priority: float = 0.33
     fuse_base_mesh_vertices: bool = False
@@ -129,6 +131,7 @@ class ProxyMeshResult:
     included_base_mesh: bool
     collision_meshes: tuple[MeshData, ...] = ()
     collision_source: ProxyCollisionSource | None = None
+    cloud_points: array | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +174,7 @@ def derive_proxy_usda_output_path(input_path: str, output_path: str) -> Path:
 def generate_proxy_mesh(model: CanonicalTreeModel, settings: ProxyMeshSettings | None = None) -> ProxyMeshResult:
     """Generate one proxy mesh from resolved base and repeated-part geometry."""
     resolved_settings = settings or ProxyMeshSettings()
-    if resolved_settings.method not in {PROXY_METHOD_DENSITY_FIELD, PROXY_METHOD_INSTANCE_BOUNDS}:
+    if resolved_settings.method not in {PROXY_METHOD_TRIANGLE_CLOUD, PROXY_METHOD_DENSITY_FIELD, PROXY_METHOD_INSTANCE_BOUNDS}:
         raise ProxyMeshError(f"Unsupported proxy mesh method: {resolved_settings.method}")
     if resolved_settings.final_polycount <= 0:
         raise ProxyMeshError("Proxy final polycount must be greater than zero.")
@@ -185,6 +188,9 @@ def generate_proxy_mesh(model: CanonicalTreeModel, settings: ProxyMeshSettings |
         raise ProxyMeshError("Proxy base mesh priority must be between zero and one.")
     if not 0.0 <= resolved_settings.branch_prune_aggression <= 1.0:
         raise ProxyMeshError("Proxy branch prune aggression must be between zero and one.")
+    if not 0.1 <= resolved_settings.triangle_scale <= 5.0:
+        raise ProxyMeshError("Triangle Scale must be between 0.1 and 5.")
+    cloud_points = None
     if resolved_settings.method == PROXY_METHOD_INSTANCE_BOUNDS:
         source_boxes, included_base = _collect_source_boxes(model, resolved_settings)
         if not source_boxes:
@@ -195,7 +201,9 @@ def generate_proxy_mesh(model: CanonicalTreeModel, settings: ProxyMeshSettings |
         if sources.base_mesh is None and not sources.foliage_instances:
             raise ProxyMeshError("Proxy mesh requires base geometry or at least one repeated part instance.")
         included_base = sources.base_mesh is not None
-        mesh = _build_density_field_mesh(sources, resolved_settings)
+        mesh, cloud_points = _build_proxy_surface(model, sources, resolved_settings)
+        if cloud_points is not None and resolved_settings.triangle_scale != 1.0:
+            mesh = _scale_cloud(mesh, cloud_points, resolved_settings.triangle_scale)
 
     collision_source = None
     collision_meshes: tuple[MeshData, ...] = ()
@@ -220,6 +228,7 @@ def generate_proxy_mesh(model: CanonicalTreeModel, settings: ProxyMeshSettings |
         included_base_mesh=included_base,
         collision_meshes=collision_meshes,
         collision_source=collision_source,
+        cloud_points=cloud_points,
     )
 
 
@@ -234,12 +243,35 @@ def generate_proxy_collision_meshes(
         raise ProxyMeshError(str(exc)) from exc
 
 
+def _scale_cloud(mesh: GeometryBuffer, original: array, scale: float) -> GeometryBuffer:
+    import numpy as np
+
+    # The cloud is always the last buffer. Start from the original to avoid drift.
+    points = array("f", mesh.point_components)
+    target = np.asarray(points)[-len(original):].reshape(-1, 3, 3)
+    faces = np.asarray(original, dtype=np.float64).reshape(-1, 3, 3)
+    centers = faces.mean(axis=1, keepdims=True)
+    target[:] = centers + (faces - centers) * scale
+    edges = target[:, 1:] - target[:, :1]
+    if not np.isfinite(target).all() or not np.cross(edges[:, 0], edges[:, 1]).any(axis=1).all():
+        raise ProxyMeshError("Triangle Scale produced invalid or degenerate faces.")
+    return replace(mesh, point_components=points)
+
+
 def update_proxy_collision(
     proxy: ProxyMeshResult,
     settings: ProxyMeshSettings,
     collision_meshes: tuple[MeshData, ...] | None = None,
 ) -> ProxyMeshResult:
-    """Reuse a generated Proxy Mesh while replacing only its collision state."""
+    """Reuse generated geometry for collision changes and cloud scaling."""
+    if proxy.settings.triangle_scale != settings.triangle_scale and proxy.cloud_points is not None:
+        if not 0.1 <= settings.triangle_scale <= 5.0:
+            raise ProxyMeshError("Triangle Scale must be between 0.1 and 5.")
+        proxy = replace(
+            proxy,
+            mesh=_scale_cloud(proxy.mesh, proxy.cloud_points, settings.triangle_scale),
+            settings=replace(proxy.settings, triangle_scale=settings.triangle_scale),
+        )
     if replace(proxy.settings, collision=settings.collision) != settings:
         raise ProxyMeshError("Cannot reuse Proxy Mesh after non-collision settings changed.")
     resolved_collision_meshes = collision_meshes
@@ -341,7 +373,8 @@ def _collect_density_field_sources(
                 raise ProxyMeshError(
                     f"Prototype {prototype.source_name or prototype.source_key} has no resolved polygon payload."
                 )
-            local_bounds = _inflate_bounds(_mesh_bounds(payload), settings.bounds_inflation)
+            inflation = 1.0 if settings.method == PROXY_METHOD_TRIANGLE_CLOUD else settings.bounds_inflation
+            local_bounds = _inflate_bounds(_mesh_bounds(payload), inflation)
             prototype_bounds[instance.prototype_key] = local_bounds
         foliage_instances.append(
             _prepare_foliage_kernel(
@@ -367,7 +400,43 @@ def _build_instance_bounds_mesh(boxes: tuple["_Bounds", ...], settings: ProxyMes
     return builder.build("ProxyMesh")
 
 
-def _build_density_field_mesh(sources: _DensityFieldSources, settings: ProxyMeshSettings) -> GeometryBuffer:
+def _assembly_triangles(model: CanonicalTreeModel, origin, size):
+    import numpy as np
+    from .qem_simplification import _triangulated_mesh_arrays
+
+    prototypes = {p.source_key: p for p in model.prototypes}
+    cache = {}
+    # A final prototype slice can add up to 32768 faces before yielding.
+    batch = np.empty((65536, 3, 3), dtype=np.float64)
+    count = 0
+    for part in model.repeated_parts:
+        key = part.prototype_key
+        if key not in cache:
+            payload = _prototype_payload(prototypes[key])
+            points, indices = _triangulated_mesh_arrays(_mesh_to_geometry_buffer(payload, name=key))
+            if not len(indices):
+                raise ProxyMeshError(f"Assembly Part {key} has no triangles.")
+            cache[key] = points, indices
+        points, indices = cache[key]
+        s, t = part.scale, part.position
+        rotation = np.asarray(_quaternion_matrix_rows(part.orientation))
+        world = (points * (s.x, s.y, s.z)) @ rotation.T + (t.x, t.y, t.z)
+        world -= origin
+        world /= size
+        for start in range(0, len(indices), 32768):
+            faces = indices[start:start + 32768]
+            # Indices were checked by _triangulated_mesh_arrays. Avoid np.take's raise-mode copy.
+            np.take(world, faces, axis=0, out=batch[count:count + len(faces)], mode="clip")
+            count += len(faces)
+            if count >= 32768:
+                yield batch[:count]
+                count = 0
+    if count:
+        yield batch[:count]
+
+
+def _build_proxy_surface(model: CanonicalTreeModel, sources: _DensityFieldSources, settings: ProxyMeshSettings) -> tuple[GeometryBuffer, array | None]:
+    cloud_points = None
     buffers: list[GeometryBuffer] = []
     remaining_budget = settings.final_polycount
 
@@ -385,7 +454,24 @@ def _build_density_field_mesh(sources: _DensityFieldSources, settings: ProxyMesh
         buffers.append(base_mesh)
         remaining_budget -= base_mesh.face_count
 
-    if sources.foliage_instances:
+    if sources.foliage_instances and settings.method == PROXY_METHOD_TRIANGLE_CLOUD:
+        from .proxy_triangle_cloud import triangle_cloud
+
+        if remaining_budget < 1:
+            raise ProxyMeshError("Base Mesh used the entire Triangle Cloud budget. Increase Final Polycount.")
+
+        bounds = _combine_bounds(tuple(i.world_bounds for i in sources.foliage_instances))
+        lo, hi = bounds.minimum, bounds.maximum
+        try:
+            buffers.append(triangle_cloud(
+                lambda origin, size: _assembly_triangles(model, origin, size),
+                (lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z),
+                settings.density_resolution, remaining_budget,
+            ))
+            cloud_points = buffers[-1].point_components
+        except ValueError as exc:
+            raise ProxyMeshError(str(exc)) from exc
+    elif sources.foliage_instances:
         foliage_mesh = _build_foliage_density_field_mesh(
             sources.foliage_instances,
             settings=settings,
@@ -396,8 +482,8 @@ def _build_density_field_mesh(sources: _DensityFieldSources, settings: ProxyMesh
     if not buffers:
         raise ProxyMeshError("Proxy method density_field produced no geometry.")
     if len(buffers) == 1:
-        return _renamed_geometry_buffer(buffers[0], "ProxyMesh")
-    return _combine_geometry_buffers("ProxyMesh", tuple(buffers))
+        return _renamed_geometry_buffer(buffers[0], "ProxyMesh"), cloud_points
+    return _combine_geometry_buffers("ProxyMesh", tuple(buffers)), cloud_points
 
 
 def _base_mesh_budget(mesh: GeometryBuffer, *, settings: ProxyMeshSettings, has_foliage: bool) -> int:

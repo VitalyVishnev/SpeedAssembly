@@ -159,6 +159,8 @@ def test_save_gui_settings_round_trips_current_snapshot_shape(tmp_path: Path) ->
             ),
         ),
         proxy_mesh_settings=ProxyMeshSettings(
+            method="triangle_cloud",
+            triangle_scale=0.68,
             final_polycount=12000,
             bounds_inflation=1.4,
             density_resolution=96,

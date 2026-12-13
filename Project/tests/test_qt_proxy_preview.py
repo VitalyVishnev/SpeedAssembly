@@ -38,10 +38,20 @@ def test_proxy_preview_exposes_persisted_collision_contract(qtbot, tmp_path) -> 
     )
     qtbot.addWidget(dialog)
 
-    assert not hasattr(dialog, "method_combo")
+    assert dialog.method_combo.count() == 2
     assert dialog.density_resolution_spin.maximum() == 512
     assert dialog.settings().method == PROXY_METHOD_DENSITY_FIELD
     assert dialog.output_path_edit.text() == str(default_output)
+    dialog.method_combo.setCurrentIndex(dialog.method_combo.findData("triangle_cloud"))
+    assert dialog.settings().method == "triangle_cloud"
+    assert dialog.inflation_spin.isHidden()
+    assert not dialog.triangle_scale_spin.isHidden()
+    dialog.triangle_scale_spin.setValue(0.62)
+    dialog.method_combo.setCurrentIndex(0)
+    assert dialog.triangle_scale_spin.isHidden()
+    assert dialog.settings().bounds_inflation == 1.0
+    dialog.method_combo.setCurrentIndex(1)
+    assert dialog.settings().triangle_scale == 0.62
     explicit_output = tmp_path / "custom.usda"
     dialog.output_path_edit.setText(str(explicit_output))
     dialog.generate_proxy_button.click()
@@ -187,6 +197,16 @@ def test_proxy_cache_reuses_collision_but_reloads_overwritten_xml(tmp_path) -> N
     assert starts == []
     assert handled[-1].mesh is proxy.mesh
     assert [mesh.name for mesh in handled[-1].collision_meshes] == ["UCP_ProxyMesh_00"]
+
+    cloud = replace(proxy, method="triangle_cloud", settings=replace(proxy.settings, method="triangle_cloud"),
+                    cloud_points=proxy.mesh.point_components)
+    fake._cache_proxy_preview_result(input_path, cloud)
+    scaled = replace(cloud.settings, triangle_scale=0.55)
+    MainWindow._handle_proxy_preview_settings_changed(fake, input_path, request, scaled)
+    assert starts == []
+    assert handled[-1].settings == scaled
+    assert handled[-1].mesh.point_components != proxy.mesh.point_components
+    assert handled[-1].collision_meshes is cloud.collision_meshes
 
     # Re-export at the same path must not compare fresh low-poly with old high-poly,
     # reuse old collision, or export the stale mesh still visible in the dialog.

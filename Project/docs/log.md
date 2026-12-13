@@ -1143,3 +1143,28 @@ under `docs/raw/`; Git retains per-change detail.
 
 - Moved contributor rules into the wiki. Added release instructions and expanded test and Qt guidance.
 - Adopted Caveman Light for documentation in every language.
+
+## 2026-12-13 Triangle Cloud proxy
+
+- Added optional Triangle Cloud extraction for Assembly Parts. Fit voxel NDFs from face normals.
+  Apply QEM only to Base Mesh. Reduce cloud resolution to fit the remaining budget.
+- Big Spruce produced 4,972 triangles at resolution 256 and 4,942 at 512 with a 5,000 target.
+- Passed 63 focused tests, 27 packaged contracts and all three Package smoke scenarios.
+  Frozen SimpleTree preview matched USDA export at 898 of 900 triangles.
+  UE lighting and shadow quality remain unverified.
+
+## 2026-12-13 Triangle Scale and voxel sampling
+
+- Triangle Cloud replaces Bounds Inflation with Triangle Scale. Scale from the
+  original cloud around each centroid. Reuse Base Mesh and collision geometry.
+- Convert shared vertices to grid coordinates before gathering faces.
+  Rust samples each subdivision level. NumPy retains stable reduction order.
+- Big Spruce, 5,000 target, resolution 64 and 512. Source runs fell from
+  17.42 and 36.83 s to 6.71 and 14.17 s. USDA hashes matched at scale 1.
+  Median cached scale update at 512 took 0.62 ms across 101 edits excluding rendering.
+- Passed 65 focused tests and 27 packaged contracts. SimpleTree at scale 0.65
+  matched frozen export after cached rescaling. OpenUSD opened the result.
+
+## 2026-12-13 Release candidate
+
+- Set SpeedAssembly to 0.8.0-beta for the Triangle Cloud release.

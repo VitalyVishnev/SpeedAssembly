@@ -991,3 +991,88 @@ def _triangle_component_count(mesh: GeometryBuffer) -> int:
                         seen.add(neighbor)
                         stack.append(neighbor)
     return components
+
+def test_triangle_cloud_keeps_base_and_samples_only_assembly_faces() -> None:
+    import numpy as np
+
+    model = _model(repeated_count=1)
+    settings = ProxyMeshSettings(method="triangle_cloud", density_resolution=4,
+                                 collision=ProxyCollisionSettings(enabled=False))
+    result = generate_proxy_mesh(model, settings)
+    assert result.mesh.face_count == 2
+    points = np.asarray(result.mesh.point_components).reshape(-1, 3)
+    np.testing.assert_array_equal(points[:3], [[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    np.testing.assert_allclose(points[3:, 2], 0, atol=1e-6)
+    assert render_proxy_usda(result, root_name="Tree") == render_proxy_usda(generate_proxy_mesh(model, settings), root_name="Tree")
+
+
+def test_triangle_cloud_budget_and_transform(monkeypatch) -> None:
+    def reject_qem(*args, **kwargs):
+        pytest.fail("Foliage must never enter QEM")
+
+    monkeypatch.setattr("xml_to_usda.proxy_mesh_service.simplify_geometry_buffer_qem", reject_qem)
+    import numpy as np
+
+    model = _model(repeated_count=1)
+    part = replace(model.repeated_parts[0], position=Vector3(10, -5, 2),
+                   scale=Vector3(2, 1, 1), orientation=Quaternion(0.5, 0.5, 0.5, 0.5))
+    model = replace(model, base_mesh=None, assembly_parts=(part,))
+    settings = ProxyMeshSettings(method="triangle_cloud", density_resolution=64, final_polycount=12,
+                                 collision=ProxyCollisionSettings(enabled=False))
+    mesh = generate_proxy_mesh(model, settings).mesh
+    assert 1 < mesh.face_count <= 12
+    assert mesh.point_count == 3 * mesh.face_count
+    points = np.asarray(mesh.point_components).reshape(-1, 3)
+    np.testing.assert_allclose(points[:, 0], 10, atol=1e-5)
+    assert -5 < points[:, 1].mean() < -3
+    assert 2 < points[:, 2].mean() < 3
+
+def test_triangle_cloud_ndf_preserves_opposite_normals_and_samples_crossed_faces() -> None:
+    import numpy as np
+    from xml_to_usda.proxy_triangle_cloud import _sample_ndf
+
+    moments = np.array([[0, 0, 2, 0, 0, 0], [1, 1, 0, 0, 0, 0]], dtype=float)
+    normals = _sample_ndf(moments, np.random.default_rng(0))
+    np.testing.assert_allclose(np.abs(normals[0]), [0, 0, 1])
+    assert normals[1, 0] and normals[1, 1]
+    assert normals[1, 2] == 0
+    np.testing.assert_allclose(np.linalg.norm(normals, axis=1), 1)
+
+
+def test_cloud_scale_keeps_centroids_base_and_export_stable() -> None:
+    import numpy as np
+
+    model = _model()
+    settings = ProxyMeshSettings(method="triangle_cloud", density_resolution=32)
+    original = generate_proxy_mesh(model, settings)
+    initial = np.asarray(original.mesh.point_components).reshape(-1, 3, 3)
+    centers = initial[1:].mean(axis=1, keepdims=True)
+    proxy = original
+    for value in (0.6, 1.7, 1.0):
+        changed = replace(settings, triangle_scale=value)
+        proxy = update_proxy_collision(proxy, changed)
+        result = np.asarray(proxy.mesh.point_components).reshape(-1, 3, 3)
+        np.testing.assert_array_equal(result[0], initial[0])
+        np.testing.assert_allclose(result[1:].mean(axis=1, keepdims=True), centers, atol=1e-6)
+        np.testing.assert_allclose(result[1:] - centers, (initial[1:] - centers) * value, atol=1e-6)
+        assert proxy.mesh == generate_proxy_mesh(model, changed).mesh
+        assert proxy.collision_meshes is original.collision_meshes
+    assert proxy.mesh == original.mesh
+    with pytest.raises(ProxyMeshError, match="Triangle Scale"):
+        generate_proxy_mesh(model, replace(settings, triangle_scale=float("nan")))
+
+
+def test_native_triangle_cloud_matches_numpy_subdivision(monkeypatch) -> None:
+    import numpy as np
+    from xml_to_usda import proxy_triangle_cloud as cloud
+
+    pytest.importorskip("xml_to_usda._triangle_cloud")
+    grid = np.random.default_rng(42).uniform(0, 5, (1000, 3, 3))
+    grid[0] = 0
+    native = list(cloud._voxel_samples(grid, 5))
+    monkeypatch.setattr(cloud, "sample_level", None)
+    reference = list(cloud._voxel_samples(grid, 5))
+    assert len(native) == len(reference) > 1
+    for (keys, moments), (expected_keys, expected_moments) in zip(native, reference):
+        np.testing.assert_array_equal(keys, expected_keys)
+        np.testing.assert_array_equal(moments, expected_moments)

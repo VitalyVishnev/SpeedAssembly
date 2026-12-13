@@ -30,6 +30,7 @@ from .proxy_collision import ProxyCollisionMode, ProxyCollisionSettings
 from .proxy_mesh_service import (
     MAX_PROXY_DENSITY_RESOLUTION,
     PROXY_METHOD_DENSITY_FIELD,
+    PROXY_METHOD_TRIANGLE_CLOUD,
     ProxyMeshSettings,
 )
 from .wind_profiles import FORCE_BASED, ForceWindSettings, parse_force_settings, wind_profile
@@ -485,7 +486,7 @@ def _parse_proxy_mesh_settings(raw_value) -> ProxyMeshSettings:
         return ProxyMeshSettings()
     defaults = ProxyMeshSettings()
     method = str(raw_value.get("method", defaults.method))
-    if method != PROXY_METHOD_DENSITY_FIELD:
+    if method not in {PROXY_METHOD_DENSITY_FIELD, PROXY_METHOD_TRIANGLE_CLOUD}:
         method = defaults.method
     base_mesh_priority = _coerce_float(raw_value.get("base_mesh_priority"), defaults.base_mesh_priority)
     branch_prune_aggression = _coerce_float(
@@ -517,6 +518,7 @@ def _parse_proxy_mesh_settings(raw_value) -> ProxyMeshSettings:
         method=method,
         final_polycount=_coerce_positive_int(raw_value.get("final_polycount"), defaults.final_polycount),
         bounds_inflation=max(0.01, _coerce_float(raw_value.get("bounds_inflation"), defaults.bounds_inflation)),
+        triangle_scale=max(0.1, min(5.0, _coerce_float(raw_value.get("triangle_scale"), defaults.triangle_scale))),
         density_resolution=min(MAX_PROXY_DENSITY_RESOLUTION, density_resolution),
         base_mesh_priority=max(0.0, min(1.0, base_mesh_priority)),
         fuse_base_mesh_vertices=_coerce_bool(
@@ -803,6 +805,7 @@ def _serialize_proxy_mesh_settings(settings: ProxyMeshSettings) -> dict[str, obj
         "method": settings.method,
         "final_polycount": int(settings.final_polycount),
         "bounds_inflation": round(float(settings.bounds_inflation), 4),
+        "triangle_scale": round(float(settings.triangle_scale), 4),
         "density_resolution": int(settings.density_resolution),
         "base_mesh_priority": round(float(settings.base_mesh_priority), 4),
         "fuse_base_mesh_vertices": bool(settings.fuse_base_mesh_vertices),
