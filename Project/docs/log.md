@@ -1138,3 +1138,8 @@ under `docs/raw/`; Git retains per-change detail.
   and the Proxy scale fix. Five SimpleTree outputs matched the prior bytes.
 - Passed 692 source tests, 27 packaged contracts and all three Package
   smoke scenarios. Verified that the ZIP contains the tested executable.
+
+## 2026-12-13 contributor instructions
+
+- Moved contributor rules into the wiki. Added release instructions and expanded test and Qt guidance.
+- Adopted Caveman Light for documentation in every language.

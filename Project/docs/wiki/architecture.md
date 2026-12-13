@@ -467,3 +467,13 @@ Current technical assumptions:
 - static and skeletal export modes share normalized source facts but not the same importer contract
 - runtime strategy may change, but conversion semantics must not
 - interactive preview/setup paths should minimize avoidable pauses and use narrow measured payloads before broad model reconstruction
+
+## Qt controls
+
+- Bind letter shortcuts to physical English-layout keys. Preserve modifiers and focus scope.
+  Text entry follows the active keyboard layout.
+- Describe the control in its tooltip. Buttons explain the action and result.
+  Checkboxes and menus explain states and choices. Parameters explain their effect.
+  Reserve lower and higher guidance for sliders and numeric inputs.
+- Apply a subtle dark 1 px outline through shared styles to buttons, compound buttons, tabs and preview actions.
+  Keep main-window caption controls and the top settings gear borderless.

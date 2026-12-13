@@ -1,5 +1,27 @@
 # Test Policy
 
+## Choose the gate
+
+Run relevant tests before building. Use Quick for UI layout, styling, copy and low-risk shell edits.
+Iterate with Quick until the operator approves the UI. Then run Package once.
+
+Run Package for backend or importer changes, workers, process or cache lifecycle,
+FBX, USD, OpenGL, native code, packaging, hooks, dependencies and releases.
+Run it for each native or frozen-only fix. Explain any use of `-SkipSmoke`.
+Skipped required checks invalidate a full build. See [release rules](releases.md).
+
+For importer changes, compare logical output, skeleton topology and instance counts
+with fixed XML and settings. Check relevant vault examples. Apply the Unreal validation rule below.
+
+## Choose the test
+
+Keep existing coverage. Reuse checks for minor edits and experiment iterations.
+Add a test for a stable feature, new module, public contract or silent importer regression.
+Extend existing tests first. Merge duplicates and parameterize meaningful differences only.
+Check backend behavior in backend tests. Keep Qt tests focused on transport and lifecycle.
+Packaged smoke must wait for a real result and verify it.
+Judge tests by failure detection, contract coverage and runtime.
+
 ## Execution layers
 
 Run these commands from `Project/`. The scripts use the repository-root
